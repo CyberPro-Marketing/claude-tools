@@ -282,9 +282,13 @@ hand:
   and others). GuardDog scanned `clsx` in 3 s: no risks; two metadata rules
   that need WHOIS fail with "Connection refused", the source rules run.
   `dnstwist --registered` on adambossin.com found `adambossi.com` registered.
-- **`tls-check` has not been run against a site.** Its SSL Labs `info` call
-  answers 200 and the code follows the v3 API as documented, but a real scan is
-  an active test and waits for Adam's yes. Note the result here when it has run.
+- `tls-check --new adambossin.com` (run on Adam's yes): 125 s. It read the
+  site's real certificate (Let's Encrypt, expiring 2027-01-18), not the
+  gateway's: grade **A+** on one Vercel address and **A** on the other, TLS 1.2
+  and 1.3 only, no known weaknesses. SSL Labs saw no HSTS header on the second
+  address; four direct requests straight afterwards all carried
+  `strict-transport-security: max-age=63072000`, so that reads as one missed
+  response during the scan, and it is why that address scored A, not A+.
 
 Gitleaks and OSV-Scanner are built with `go install` from the Go module proxy
 (GitHub release downloads are refused). Go fetches a newer toolchain for each
