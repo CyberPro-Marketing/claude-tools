@@ -130,6 +130,19 @@ SSL, email authentication, leaked secrets, risky npm packages, API security,
 scanner triage, lookalike domains). The security skills are for your own
 systems only.
 
+### security-scanners
+
+Security checks that give true answers from a cloud session. A cloud session
+cannot scan a site's SSL certificate itself (it only ever sees its own
+gateway's), cannot look up email records the normal way, and the headers skill
+grades a site it could not reach as "A". This adds four commands that get it
+right: `tls-check` (SSL measured from outside by Qualys SSL Labs),
+`email-auth-check` (SPF, DKIM, DMARC), `doh` (any DNS record) and
+`headers-check`. Nothing at session start. The scanners for leaked secrets
+(Gitleaks), risky npm packages (GuardDog, OSV-Scanner) and lookalike domains
+(dnstwist) install themselves the first time a session needs one (about
+2 minutes).
+
 ### find-skills
 
 Vercel's skill finder: ask "is there a skill for X" and Claude searches the

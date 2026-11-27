@@ -75,6 +75,11 @@ Use this only on systems Adam owns or runs: his websites, domains, email
 domains, repositories and services. Never point it at anyone else's site or
 system. Prefer passive checks (reading headers, certificates, DNS records, code)
 and ask Adam before any active test against a live site.
+
+In a cloud session, read the `security-scanners` skill before running this
+skill's commands or scripts: TLS scans, DNS lookups other than A records, and
+the headers script's grade give wrong answers here, and the scanner programs
+(Gitleaks, GuardDog, OSV-Scanner, dnstwist) are installed on demand.
 MD
   done
 fi

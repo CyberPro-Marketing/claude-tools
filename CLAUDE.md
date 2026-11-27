@@ -83,6 +83,7 @@ setup line (`... | CLAUDE_TOOLS_SKIP=musicgen bash`):
 | **instagram-grab** (`tools/instagram-grab.sh`) | Saves a partner's Instagram post or reel for reposting and their content library. `/usr/local/bin/ig-grab <Apify dataset id> --partner "Name"` downloads every carousel slide full size, reels with video and sound merged (Instagram serves them separately; ffmpeg joins them), and writes `caption.txt`, `repost.txt` (caption + `📸 @handle`) and `info.json` into `<partner>/<date>_<handle>_<code>/`; uploads to Dropbox `/Partner Content/…` when the Dropbox keys are set. Scraping is the Apify connector's `apify/instagram-scraper` (~$0.0023 a post), steered by the `instagram-grab` skill. Python standard library only | ~0 s fresh and repeat, measured 2026-10-28 |
 | **rea** (`tools/rea.sh`) | [REA](https://github.com/morluto/rea) ("Reverse Engineer Anything", MIT): an MCP server (`rea`, pinned `rea-agents@6.7.0` via npx) and its `reverse-engineer-anything` skill, for taking apart software without its source: websites (attaches to a Chromium over CDP), JavaScript/Electron apps, Go/Rust/WASM/SQLite and many other formats, and compiled programs once Ghidra is added. Also a `ghidra-setup` skill that tells any session how to add Ghidra on demand, and `MCP_TIMEOUT=90000` | ~1 s, measured 2026-10-22. REA itself (~250 MB with dependencies) downloads through npx when Claude starts the server: ~27 s on a fresh container |
 | **remotion** (`tools/remotion.sh`) | Remotion's official Claude Code plugin: 12 skills (`remotion-create`, `remotion-best-practices`, `remotion-render`, `remotion-captions`, `remotion-maps`, …) for building videos and stills in React and rendering them to MP4 or PNG. Remotion itself is a per-project npm dependency that `npx create-video` adds, so it costs nothing until a session makes a Remotion project | ~4 s fresh, ~0 s repeat, measured 2026-10-08. A project's first render downloads Remotion's own headless Chrome (~236 MB, a few seconds) |
+| **security-scanners** (`tools/security-scanners.sh`) | Security checks that give true answers from a cloud session, where three of the security skills' own checks do not (see below). Four commands, Python standard library and curl only: `doh <TYPE> <name>` (DNS over HTTPS), `email-auth-check <domain>` (SPF, DMARC, MX, DKIM, with findings in plain words), `headers-check <url>` (the headers skill's script, refusing to grade a site that did not answer) and `tls-check <host>` (TLS measured from outside by Qualys SSL Labs; an active test, so Claude asks first). A `security-scanners` skill says when to use them and each security skill points to it. The scanners themselves are **on demand** (`on-demand/security-scanners.sh`): Gitleaks 8.30.1, OSV-Scanner 2.7.1, GuardDog 3.2.0, dnstwist 20250130 | 0 s, measured 2026-11-27. On demand: 115 s and 238 MB fresh, 0 s repeat |
 | **skill-picks** (`tools/skill-picks.sh`) | Hand-picked skills, each collection pinned to a commit and fetched sparsely (only the chosen folders). From [K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) (MIT, `a25cf9e`): `market-research-reports`, `timesfm-forecasting` (with a rule to use the Apache-licensed TimesFM 2.5 weights), `markitdown`. From [mukul975/Anthropic-Cybersecurity-Skills](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (Apache-2.0, `54a7988`; independent, not made by Anthropic): security-headers audit, SSL/TLS assessment, DMARC/DKIM/SPF, Gitleaks secret scanning, malicious npm packages, OWASP API Top 10, web vulnerability triage, typosquatting domains, each with a rule appended: **Adam's own systems only, passive checks first, ask before any active test** | ~2 s fresh, 0 s repeat, measured 2026-11-04 |
 | **video-editor** (`tools/video-editor.sh`) | Makes Claude a video editor for Adam's own clips and photos. [Kinocut](https://github.com/KyaniteLabs/kinocut) (Apache-2.0, formerly mcp-video), pinned `2.0.1` in `/opt/kinocut-venv`: CLI `kino` and MCP server `kinocut` for trimming, merging, silence removal, stabilising, scene detection, loudness and quality gates. `/usr/local/bin/footage-intake <folder> --conform` (inventory, contact sheets, word-timed transcripts; converts HEVC/HDR/10-bit video and HEIC photos to files every tool reads). `/usr/local/bin/video-finish in.mp4 out.mp4` (two-pass loudness to -14 LUFS, web-ready H.264, measured QC report and contact sheet). A `video-editor` skill with the house workflow; the edit itself is built in HyperFrames | ~3 s fresh and 93 MB, ~1 s repeat, measured 2026-11-19 |
 | **video-watch** (`tools/video-watch.sh`) | Lets Claude watch a video. [yt-dlp](https://github.com/yt-dlp/yt-dlp) (public domain) in `/opt/yt-dlp-venv`, linked at `/usr/local/bin/yt-dlp`, set to `--js-runtimes node`, upgraded when its release is over 14 days old (not pinned: sites change and old releases stop working). `/usr/local/bin/watch-video <link or file> [folder]` downloads (720p max), transcribes with whisper-cli and takes 12 frames plus a contact sheet. A `watch-video` skill says when to use it and its limits | ~13 s fresh, ~1 s repeat, measured 2026-10-27 |
@@ -240,6 +241,57 @@ directly, so scraping runs on Apify; nothing logs in to Instagram.
   and Claude in Chrome cover it; its pitch is stealth browsing past bot checks)
   and the offensive skills in the security collection.
 
+**security-scanners** (added 2026-11-27). Adam asked a session to act as his
+security consultant; loading the eight security skills showed that none of the
+programs they call was installed, and that three of their checks are wrong
+from a cloud session, each in the direction that hides or invents a problem:
+
+- **TLS.** Every outbound connection ends at the session's own gateway.
+  `openssl s_client -connect adambossin.com:443` returned a certificate issued
+  by "Anthropic, Egress Gateway SDS Issuing CA", and `sslyze` reported
+  "could not build verified chain". A TLS scanner run here measures the
+  gateway. `tls-check` asks Qualys SSL Labs (`api.ssllabs.com/api/v3`, free,
+  no key, reachable from here) to scan from outside, with `publish=off`.
+- **DNS.** `/etc/resolv.conf` names 8.8.8.8, but only A/AAAA lookups are
+  answered: MX, TXT and NS for adambossin.com all came back `NoAnswer` from
+  Python's `dns.resolver`, while the same records exist. The DMARC skill's
+  `agent.py` uses that resolver, so it would report every domain as having no
+  SPF and no DMARC. `dig` is not installed. DNS over HTTPS works through both
+  `cloudflare-dns.com` and `dns.google`; `doh` tries them in that order.
+  dnspython's own DNS-over-HTTPS mode does not work here (it tries HTTP/3 and
+  times out), so the helpers call the JSON API with `urllib` instead.
+- **Headers grade.** The headers skill's `agent.py` skips a page it could not
+  fetch and grades the empty list: `agent.py --help` printed grade **A** for
+  the target `https://--help`. `headers-check` fetches each page with curl
+  first and exits 2 with no grade when one does not answer.
+
+Tested 2026-11-27, from scratch after uninstalling everything installed by
+hand:
+
+- `email-auth-check adambossin.com`: MX `receive.forge.rmta.net`, **no SPF
+  record**, DMARC `p=none` with no `rua`, DKIM selector `resend` found. With
+  the proxy pointed at a dead port it printed "could not check" for every line
+  and exited 2, with no findings.
+- `headers-check https://www.adambossin.com`: HTTP 200, grade **C** (CSP and
+  Permissions-Policy missing as enforced headers), the same grade as
+  2026-11-04. A made-up subdomain: "NO ANSWER ... not graded", exit 2.
+- `doh`: a record (exit 0), NXDOMAIN and NODATA (exit 1), a dead proxy (exit 2).
+- Gitleaks found a planted fake `sk_live_` key in a scratch repository and
+  found nothing in this repo's 21 commits. OSV-Scanner listed known-vulnerable
+  versions in `tequila-fest-columbus/package-lock.json` (postcss, sharp, zod
+  and others). GuardDog scanned `clsx` in 3 s: no risks; two metadata rules
+  that need WHOIS fail with "Connection refused", the source rules run.
+  `dnstwist --registered` on adambossin.com found `adambossi.com` registered.
+- **`tls-check` has not been run against a site.** Its SSL Labs `info` call
+  answers 200 and the code follows the v3 API as documented, but a real scan is
+  an active test and waits for Adam's yes. Note the result here when it has run.
+
+Gitleaks and OSV-Scanner are built with `go install` from the Go module proxy
+(GitHub release downloads are refused). Go fetches a newer toolchain for each
+by itself (1.26.11 and 1.27.4 against the container's 1.24.7), which is most
+of the 115 s. `sslyze` is left out on purpose. **Versions are pinned**; to
+update, bump one in `on-demand/security-scanners.sh` and rerun the tests above.
+
 **video-editor** (added 2026-11-19): Adam sends clips and photos, Claude
 returns a finished video. Tested end to end in this session on public test
 footage (three 1080p clips at 24, 29.97 and 60 fps, a photo, a Kokoro voice
@@ -363,8 +415,9 @@ credits per use; say what a run will cost before starting one.
 
 `on-demand/` holds installers that are too big for every session start.
 `setup.sh` never runs them; a skill installed by a `tools/` script tells
-Claude when and how. Currently: `ghidra.sh` (via the `ghidra-setup` skill)
-and `crawl4ai.sh` (via the `crawl-site` skill).
+Claude when and how. Currently: `ghidra.sh` (via the `ghidra-setup` skill),
+`crawl4ai.sh` (via the `crawl-site` skill) and `security-scanners.sh` (via the
+`security-scanners` skill).
 
 ---
 
@@ -467,6 +520,22 @@ Things learned by being refused, so the next tool does not rediscover them:
   for a newer build and fails ("Executable doesn't exist ... chromium_headless_shell-1248").
   Pin Playwright to the matching release instead of downloading browsers. Each
   release's `driver/package/browsers.json` names its build.
+- **TLS is terminated by the session's gateway** (found 2026-11-27). Any TLS
+  connection made from the container, through the proxy or directly, gets a
+  certificate issued by "Anthropic, Egress Gateway SDS Issuing CA". HTTP
+  headers and page content pass through unchanged, but anything that inspects
+  the TLS layer itself (certificate, protocols, ciphers) sees the gateway. Use
+  a service that scans from outside; `tls-check` does.
+- **The container's DNS answers A and AAAA only** (found 2026-11-27). TXT, MX,
+  NS and CAA lookups return nothing, which reads as "no record". Use DNS over
+  HTTPS (`doh`, or `curl -H 'accept: application/dns-json'
+  'https://cloudflare-dns.com/dns-query?name=...&type=TXT'`). `dig` and
+  `nslookup` are not installed.
+- **WHOIS (port 43) is refused**, and GuardDog could not download its package-name list from `packages.ecosyste.ms`.
+- **Go is installed** (1.24.7) and `go install module@version` works through
+  the Go module proxy, including fetching a newer Go toolchain when a module
+  asks for one. This is a way to get a Go program whose GitHub release cannot
+  be downloaded.
 - **`uv` is installed** (`~/.local/bin/uv`) and installs Python packages about
   twice as fast as pip (Crawl4AI: 39 s against 71 s).
 - **Java 21 (OpenJDK) is already installed.**
