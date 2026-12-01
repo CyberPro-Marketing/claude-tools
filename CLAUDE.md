@@ -281,6 +281,28 @@ Things learned:
   Real-ESRGAN upscaling) are **not installed**: they pull in PyTorch and
   whisper-cli already covers transcription. Add on demand if a job needs them.
 
+**360 video and Dropbox upload** (added 2026-12-01, on branch
+`claude/sharp-dirac-0qa54l` until tested with real files):
+
+- **Antigravity Studio cannot be installed**: it and Insta360 Studio are
+  Windows/Mac desktop apps. Adam exports "360 video" (2:1 equirectangular MP4,
+  7680x3840 for the A1) from Studio; `reframe-360` then points a camera inside
+  it. Tested on an 8K HEVC clip made from a real 8192x4096 panorama: `look`
+  gave six correctly oriented views; `render` with three keyframes gave a
+  smooth, level 1080p move, 6 s of video in 47 s. **Not yet tested on a real
+  A1 export.**
+- ffmpeg's own `v360` filter is fine for a fixed view, but animating it with
+  `sendcmd` rolls the horizon (its rotation commands add up, they do not set
+  an angle). That is why `reframe-360` does its own maths with OpenCV.
+- [a1-stitcher](https://github.com/Oceanswave/a1-stitcher) (MIT, alpha, 0.9.0)
+  stitches raw A1 `.insv` files without Studio. Not installed and not tested:
+  no raw A1 file was available, it is alpha, and its released version exports
+  no sound. Worth trying if Adam wants to skip the Studio export.
+- `dropbox-files` (pull a job folder, push finished files, PKCE sign-in, so
+  only `DROPBOX_APP_KEY` and `DROPBOX_REFRESH_TOKEN` are needed; `ig-grab`
+  now works without `DROPBOX_APP_SECRET` too). Tested only as far as the
+  sign-in link and error messages; **waiting on Adam's Dropbox app**.
+
 **Looked at and left out:** Browser Use's
 [video-use](https://github.com/browser-use/video-use) (MIT; a good
 conversation-driven editing skill, but its transcription needs a paid

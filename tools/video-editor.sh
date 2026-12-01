@@ -14,6 +14,8 @@
 #     HDR, HEIC photos) into files every tool reads.
 #   - /usr/local/bin/dropbox-files: pull a job's folder from Dropbox and push the
 #     finished video back (official API; keys come from the environment).
+#   - /usr/local/bin/reframe-360: point a virtual camera inside 360 video
+#     (Antigravity A1, Insta360 exports) and render normal flat shots.
 #   - /usr/local/bin/video-finish: master loudness, web-ready encode, and a
 #     measured QC report with a contact sheet.
 #   - a video-editor skill: the house workflow and the rules of a clean cut.
@@ -464,7 +466,149 @@ def main():
 main()
 PY
 chmod 0755 /usr/local/bin/dropbox-files
-log "footage-intake, video-finish and dropbox-files ready"
+# 3c. reframe-360: turn 360 drone or action-camera video into flat shots.
+# OpenCV installs into the Kinocut venv the first time it runs (~10 s), not here.
+cat > /usr/local/bin/reframe-360 <<'PY'
+#!/opt/kinocut-venv/bin/python
+"""reframe-360: turn 360 (equirectangular, 2:1) video into a normal flat shot.
+
+  reframe-360 look  <in.mp4> [--at SECONDS] [-o sheet.jpg]
+      One image of what is all around at that moment: front, right, back,
+      left (yaw 0/90/180/-90, level), then up-forward and straight down.
+      Use it to decide where to point the camera.
+
+  reframe-360 render <in.mp4> <out.mp4> --keys keys.json
+                     [--size 1920x1080] [--start S] [--duration D] [--crf 16]
+      keys.json is a list of camera keyframes, times in seconds from --start:
+        [{"t":0, "yaw":0,  "pitch":-10, "roll":0, "fov":100},
+         {"t":4, "yaw":60, "pitch":-25, "fov":80}]
+      yaw: + right / - left.  pitch: + up / - down (-90 = straight down).
+      fov: horizontal field of view in degrees (60 tight, 90 natural,
+      110-120 wide action look, >130 distorts). Movement between keys is
+      eased; one key = a locked-off shot. Sound is copied if the source has any.
+"""
+import json, math, pathlib, subprocess, sys
+
+try:
+    import cv2, numpy as np
+except ImportError:  # first use in a session: ~10 s
+    subprocess.check_call(["uv", "pip", "install", "-q", "--python", sys.executable, "opencv-python-headless", "numpy"])
+    import cv2, numpy as np
+
+
+def probe(p):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height,avg_frame_rate:format=duration", "-of", "json", p], capture_output=True, text=True)
+    d = json.loads(r.stdout)
+    s = d["streams"][0]
+    a, b = s["avg_frame_rate"].split("/")
+    return s["width"], s["height"], float(a) / float(b), float(d["format"]["duration"])
+
+
+def maps(W, H, w, h, yaw, pitch, roll, fov):
+    f = math.tan(math.radians(fov) / 2)
+    x, y = np.meshgrid(np.linspace(-f, f, w, dtype=np.float32), np.linspace(-f * h / w, f * h / w, h, dtype=np.float32))
+    d = np.stack([x, -y, np.ones_like(x)], -1)  # camera: x right, y up, z forward
+    ya, pi, ro = (math.radians(v) for v in (yaw, pitch, roll))
+    Rz = np.array([[math.cos(ro), -math.sin(ro), 0], [math.sin(ro), math.cos(ro), 0], [0, 0, 1]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(pi), math.sin(pi)], [0, -math.sin(pi), math.cos(pi)]])
+    Ry = np.array([[math.cos(ya), 0, math.sin(ya)], [0, 1, 0], [-math.sin(ya), 0, math.cos(ya)]])
+    d = d @ (Ry @ Rx @ Rz).T.astype(np.float32)
+    lon = np.arctan2(d[..., 0], d[..., 2])
+    lat = np.arctan2(d[..., 1], np.hypot(d[..., 0], d[..., 2]))
+    return ((lon / (2 * math.pi) + 0.5) * W - 0.5).astype(np.float32), ((0.5 - lat / math.pi) * H - 0.5).astype(np.float32)
+
+
+def view(frame, w, h, yaw, pitch, roll, fov):
+    H, W = frame.shape[:2]
+    mx, my = maps(W, H, w, h, yaw, pitch, roll, fov)
+    # Lanczos when magnifying, area-like (via a pre-shrunk source) is not needed at these sizes.
+    return cv2.remap(frame, mx, my, cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_WRAP)
+
+
+def cam_at(keys, t):
+    if t <= keys[0]["t"]:
+        return keys[0]
+    for a, b in zip(keys, keys[1:]):
+        if t <= b["t"]:
+            u = (t - a["t"]) / max(b["t"] - a["t"], 1e-6)
+            u = u * u * (3 - 2 * u)  # ease in and out
+            out = {}
+            for k in ("yaw", "pitch", "roll", "fov"):
+                d = b[k] - a[k]
+                if k == "yaw":
+                    d = (d + 180) % 360 - 180  # the short way round
+                out[k] = a[k] + d * u
+            return out
+    return keys[-1]
+
+
+def opt(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) < 2 or a[0] not in ("look", "render"):
+        sys.exit(__doc__)
+    src = a[1]
+    W, H, fps, dur = probe(src)
+    if abs(W / H - 2) > 0.05:
+        sys.exit(f"reframe-360: {src} is {W}x{H}, not a 2:1 equirectangular video. Export it from Antigravity Studio as '360 video' first.")
+    if a[0] == "look":
+        at = float(opt(a, "--at", dur / 2))
+        out = opt(a, "-o", str(pathlib.Path(src).with_suffix("")) + f"-look-{at:g}s.jpg")
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(at), "-i", src, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                             capture_output=True).stdout
+        frame = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+        cells = [("front  yaw 0", 0, 0), ("right  yaw 90", 90, 0), ("back  yaw 180", 180, 0), ("left  yaw -90", -90, 0),
+                 ("front-down  pitch -45", 0, -45), ("straight down  pitch -90", 0, -90)]
+        tiles = []
+        for label, yaw, pitch in cells:
+            im = view(frame, 640, 360, yaw, pitch, 0, 100)
+            cv2.putText(im, label, (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4)
+            cv2.putText(im, label, (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+            tiles.append(im)
+        cv2.imwrite(out, np.vstack([np.hstack(tiles[:3]), np.hstack(tiles[3:])]))
+        print(out)
+        return
+    dst = a[2]
+    w, h = map(int, opt(a, "--size", "1920x1080").split("x"))
+    start, length = float(opt(a, "--start", 0)), float(opt(a, "--duration", 0)) or None
+    length = min(length or dur - start, dur - start)
+    keys = sorted(json.loads(pathlib.Path(opt(a, "--keys")).read_text()), key=lambda k: k["t"])
+    last = {"yaw": 0, "pitch": 0, "roll": 0, "fov": 100}
+    for k in keys:  # a key may leave out what does not change
+        last = {**last, **k}
+        k.update(last)
+    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-ss", str(start), "-t", str(length), "-i", src,
+                            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
+    enc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", f"{fps}",
+                            "-i", "-", "-ss", str(start), "-t", str(length), "-i", src, "-map", "0:v", "-map", "1:a?",
+                            "-c:v", "libx264", "-preset", "fast", "-crf", opt(a, "--crf", "16"), "-pix_fmt", "yuv420p",
+                            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                            "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", dst], stdin=subprocess.PIPE)
+    n, size, cache = 0, W * H * 3, (None, None)
+    while True:
+        raw = dec.stdout.read(size)
+        if len(raw) < size:
+            break
+        c = cam_at(keys, n / fps)
+        sig = tuple(round(c[k], 4) for k in ("yaw", "pitch", "roll", "fov"))
+        if cache[0] != sig:
+            cache = (sig, maps(W, H, w, h, *sig))
+        enc.stdin.write(cv2.remap(np.frombuffer(raw, np.uint8).reshape(H, W, 3), *cache[1], cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_WRAP).tobytes())
+        n += 1
+    enc.stdin.close()
+    if enc.wait() or n == 0:
+        sys.exit("reframe-360: render failed")
+    print(f"{dst}: {n} frames, {n / fps:.1f}s at {w}x{h}")
+
+
+main()
+PY
+chmod 0755 /usr/local/bin/reframe-360
+log "footage-intake, video-finish, dropbox-files and reframe-360 ready"
 
 # 4. The skill.
 mkdir -p "$SKILLS/video-editor"
@@ -634,6 +778,32 @@ project, then a new render with a new file name (`-v2`). Never re-transcribe
 or re-convert what is already in `_intake/`. The container is wiped when the
 session ends: tell the user the final files are theirs to save, and that the
 source footage should stay in Dropbox so a later session can rebuild.
+
+## 360 footage (Antigravity A1 drone, Insta360)
+
+Antigravity Studio and Insta360 Studio are Windows/Mac desktop apps and cannot
+run here. The user exports from Studio first: open the clip, choose **360
+video** on export (H.264 or H.265, full resolution, stabilisation on), which
+gives a 2:1 "equirectangular" MP4 (7680x3840 for the A1). Raw `.insv` files
+are two fisheye images and are not usable as they are; ask for the export.
+
+A 360 clip is a camera you point afterwards:
+
+```bash
+reframe-360 look clip.mp4 --at 12          # what is all around at 12 s
+reframe-360 render clip.mp4 shot.mp4 --keys keys.json --start 10 --duration 6
+```
+
+`look` writes one image with front, right, back, left, front-down and
+straight-down views; read it, then write keyframes (`yaw` + right, `pitch` +
+up, `fov` 60 tight to 120 wide). `--size 1080x1920` frames a vertical shot
+directly. Each rendered shot is then an ordinary clip for the edit. Look at
+several moments of a clip before choosing: the subject moves around the
+sphere as the drone flies. Keep moves slow (under about 30 degrees a second)
+and hold the horizon level (`roll` 0) unless a tilt is the point. Rendering
+8K takes about 8 s per second of video. A narrow `fov` enlarges a small part
+of the sphere, so below about 70 it turns soft. `footage-intake` contact
+sheets of a 360 clip look stretched; that is normal.
 
 ## Connecting Dropbox (once per environment)
 
