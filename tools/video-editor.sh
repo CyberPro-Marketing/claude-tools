@@ -12,6 +12,10 @@
 #   - /usr/local/bin/footage-intake: look at everything in a folder at once
 #     (facts, contact sheets, transcripts) and convert phone footage (HEVC,
 #     HDR, HEIC photos) into files every tool reads.
+#   - /usr/local/bin/dropbox-files: pull a job's folder from Dropbox and push the
+#     finished video back (official API; keys come from the environment).
+#   - /usr/local/bin/reframe-360: point a virtual camera inside 360 video
+#     (Antigravity A1, Insta360 exports) and render normal flat shots.
 #   - /usr/local/bin/video-finish: master loudness, web-ready encode, and a
 #     measured QC report with a contact sheet.
 #   - a video-editor skill: the house workflow and the rules of a clean cut.
@@ -273,7 +277,338 @@ ffmpeg -hide_banner -loglevel error -y -i "$out" -vf "fps=1/$step,scale=480:-2,t
 echo "frames: ${out%.*}.qc.jpg  (look at it before delivering)"
 SH
 chmod 0755 /usr/local/bin/video-finish
-log "footage-intake and video-finish ready"
+# 3b. dropbox-files: pull a Dropbox folder, push finished files back.
+cat > /usr/local/bin/dropbox-files <<'PY'
+#!/usr/bin/env python3
+"""dropbox-files: move files between a cloud session and Dropbox.
+
+  dropbox-files check                      confirm the connection, show the account
+  dropbox-files ls [/folder]               list a folder
+  dropbox-files pull </folder> <local dir> download every file in a folder
+                                           (skips names starting FINAL and files
+                                           already downloaded at the same size)
+  dropbox-files push <file>... </folder>   upload files (any size), keeping
+                                           earlier versions: a taken name gets (1)
+  dropbox-files auth --app-key KEY         first-time set-up: print the sign-in link
+  dropbox-files auth <code>                trade the code Dropbox shows for a token
+
+Reads DROPBOX_APP_KEY and DROPBOX_REFRESH_TOKEN (and DROPBOX_APP_SECRET if the
+token was made with one) from the environment, else from
+~/.config/dropbox-files/credentials.json, which `auth` writes for this session.
+With an "App folder" Dropbox app, "/" is Dropbox/Apps/<app name>/.
+"""
+import base64, hashlib, json, os, pathlib, secrets, sys, urllib.error, urllib.parse, urllib.request
+
+CFG = pathlib.Path.home() / ".config/dropbox-files"
+CRED, PENDING = CFG / "credentials.json", CFG / "pending.json"
+API, CONTENT, OAUTH = "https://api.dropboxapi.com/2/", "https://content.dropboxapi.com/2/", "https://api.dropbox.com/oauth2/token"
+CHUNK = 64 * 1024 * 1024
+
+
+def die(msg):
+    print(f"dropbox-files: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def http(url, data=None, headers=None, timeout=900):
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": "dropbox-files", **(headers or {})}, method="POST")
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        die(f"Dropbox answered {e.code}: {e.read().decode(errors='replace')[:300]}")
+
+
+def creds():
+    c = {k: os.environ.get(k, "").strip() for k in ("DROPBOX_APP_KEY", "DROPBOX_APP_SECRET", "DROPBOX_REFRESH_TOKEN")}
+    if not (c["DROPBOX_APP_KEY"] and c["DROPBOX_REFRESH_TOKEN"]) and CRED.exists():
+        c.update(json.loads(CRED.read_text()))
+    if not (c.get("DROPBOX_APP_KEY") and c.get("DROPBOX_REFRESH_TOKEN")):
+        die("Dropbox is not connected: DROPBOX_APP_KEY and DROPBOX_REFRESH_TOKEN are not set. See the video-editor skill, 'Connecting Dropbox'.")
+    return c
+
+
+_tok = None
+
+
+def token():
+    global _tok
+    if not _tok:
+        c = creds()
+        body = {"grant_type": "refresh_token", "refresh_token": c["DROPBOX_REFRESH_TOKEN"], "client_id": c["DROPBOX_APP_KEY"]}
+        if c.get("DROPBOX_APP_SECRET"):
+            body["client_secret"] = c["DROPBOX_APP_SECRET"]
+        _tok = json.load(http(OAUTH, urllib.parse.urlencode(body).encode()))["access_token"]
+    return _tok
+
+
+def rpc(endpoint, arg):
+    data = b"null" if arg is None else json.dumps(arg).encode()
+    return json.load(http(API + endpoint, data, {"Authorization": f"Bearer {token()}", "Content-Type": "application/json"}))
+
+
+def norm(path):
+    path = "/" + path.strip().strip("/")
+    return "" if path == "/" else path
+
+
+def listing(path):
+    r = rpc("files/list_folder", {"path": norm(path), "limit": 2000})
+    items = r["entries"]
+    while r["has_more"]:
+        r = rpc("files/list_folder/continue", {"cursor": r["cursor"]})
+        items += r["entries"]
+    return items
+
+
+def cmd_ls(path="/"):
+    for e in sorted(listing(path), key=lambda e: (e[".tag"] != "folder", e["name"].lower())):
+        print(f"{'[folder]' if e['.tag'] == 'folder' else format(e.get('size', 0) / 1e6, '8.1f') + ' MB'}  {e['name']}")
+
+
+def cmd_pull(path, local):
+    local = pathlib.Path(local)
+    local.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for e in listing(path):
+        if e[".tag"] != "file" or e["name"].upper().startswith("FINAL"):
+            continue
+        dst = local / e["name"]
+        if dst.exists() and dst.stat().st_size == e["size"]:
+            print(f"have  {e['name']}")
+            continue
+        arg = json.dumps({"path": e["id"]})
+        with http(CONTENT + "files/download", None, {"Authorization": f"Bearer {token()}", "Dropbox-API-Arg": arg}) as r, open(dst, "wb") as f:
+            while chunk := r.read(8 * 1024 * 1024):
+                f.write(chunk)
+        if dst.stat().st_size != e["size"]:
+            die(f"{e['name']} came down incomplete ({dst.stat().st_size} of {e['size']} bytes)")
+        n += 1
+        print(f"got   {e['name']}  ({e['size'] / 1e6:.1f} MB)")
+    print(f"{n} file(s) downloaded to {local}")
+
+
+def ascii_arg(obj):
+    # HTTP headers are Latin-1: escape anything beyond ASCII, as Dropbox asks.
+    return json.dumps(obj, ensure_ascii=True)
+
+
+def cmd_push(files, folder):
+    for f in map(pathlib.Path, files):
+        if not f.is_file():
+            die(f"no such file: {f}")
+        size, dest = f.stat().st_size, f"{norm(folder)}/{f.name}"
+        commit = {"path": dest, "mode": "add", "autorename": True, "mute": False}
+        hdr = {"Authorization": f"Bearer {token()}", "Content-Type": "application/octet-stream"}
+        with open(f, "rb") as fh:
+            if size <= CHUNK:
+                r = json.load(http(CONTENT + "files/upload", fh.read(), {**hdr, "Dropbox-API-Arg": ascii_arg(commit)}))
+            else:
+                sid = json.load(http(CONTENT + "files/upload_session/start", fh.read(CHUNK), {**hdr, "Dropbox-API-Arg": "{}"}))["session_id"]
+                off = CHUNK
+                while size - off > CHUNK:
+                    http(CONTENT + "files/upload_session/append_v2", fh.read(CHUNK),
+                         {**hdr, "Dropbox-API-Arg": ascii_arg({"cursor": {"session_id": sid, "offset": off}})})
+                    off += CHUNK
+                r = json.load(http(CONTENT + "files/upload_session/finish", fh.read(),
+                                   {**hdr, "Dropbox-API-Arg": ascii_arg({"cursor": {"session_id": sid, "offset": off}, "commit": commit})}))
+        if r.get("size") != size:
+            die(f"{f.name}: Dropbox has {r.get('size')} bytes, expected {size}")
+        print(f"uploaded {r['path_display']}  ({size / 1e6:.1f} MB)")
+
+
+def cmd_auth(argv):
+    CFG.mkdir(parents=True, exist_ok=True)
+    os.chmod(CFG, 0o700)
+    if argv and argv[0] == "--app-key":
+        key = argv[1].strip()
+        verifier = secrets.token_urlsafe(64)
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        PENDING.write_text(json.dumps({"key": key, "verifier": verifier}))
+        os.chmod(PENDING, 0o600)
+        print("Open this link, click Allow, and copy the code Dropbox shows:\n")
+        print("https://www.dropbox.com/oauth2/authorize?" + urllib.parse.urlencode({
+            "client_id": key, "response_type": "code", "token_access_type": "offline",
+            "code_challenge": challenge, "code_challenge_method": "S256"}))
+        print("\nThen: dropbox-files auth <code>")
+        return
+    if not argv or not PENDING.exists():
+        die("start with: dropbox-files auth --app-key <App key>")
+    p = json.loads(PENDING.read_text())
+    r = json.load(http(OAUTH, urllib.parse.urlencode({"code": argv[0].strip(), "grant_type": "authorization_code",
+                                                       "client_id": p["key"], "code_verifier": p["verifier"]}).encode()))
+    CRED.write_text(json.dumps({"DROPBOX_APP_KEY": p["key"], "DROPBOX_REFRESH_TOKEN": r["refresh_token"]}, indent=2) + "\n")
+    os.chmod(CRED, 0o600)
+    PENDING.unlink()
+    print(f"Connected for this session. The two values to save in the environment are in {CRED}")
+    print("(do not print the refresh token into the chat).")
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    if a[0] == "auth":
+        cmd_auth(a[1:])
+    elif a[0] == "check":
+        acct = rpc("users/get_current_account", None)
+        print("Dropbox OK:", acct["name"]["display_name"])
+        cmd_ls("/")
+    elif a[0] == "ls":
+        cmd_ls(a[1] if len(a) > 1 else "/")
+    elif a[0] == "pull" and len(a) == 3:
+        cmd_pull(a[1], a[2])
+    elif a[0] == "push" and len(a) >= 3:
+        cmd_push(a[1:-1], a[-1])
+    else:
+        sys.exit(__doc__)
+
+
+main()
+PY
+chmod 0755 /usr/local/bin/dropbox-files
+# 3c. reframe-360: turn 360 drone or action-camera video into flat shots.
+# OpenCV installs into the Kinocut venv the first time it runs (~10 s), not here.
+cat > /usr/local/bin/reframe-360 <<'PY'
+#!/opt/kinocut-venv/bin/python
+"""reframe-360: turn 360 (equirectangular, 2:1) video into a normal flat shot.
+
+  reframe-360 look  <in.mp4> [--at SECONDS] [-o sheet.jpg]
+      One image of what is all around at that moment: front, right, back,
+      left (yaw 0/90/180/-90, level), then up-forward and straight down.
+      Use it to decide where to point the camera.
+
+  reframe-360 render <in.mp4> <out.mp4> --keys keys.json
+                     [--size 1920x1080] [--start S] [--duration D] [--crf 16]
+      keys.json is a list of camera keyframes, times in seconds from --start:
+        [{"t":0, "yaw":0,  "pitch":-10, "roll":0, "fov":100},
+         {"t":4, "yaw":60, "pitch":-25, "fov":80}]
+      yaw: + right / - left.  pitch: + up / - down (-90 = straight down).
+      fov: horizontal field of view in degrees (60 tight, 90 natural,
+      110-120 wide action look, >130 distorts). Movement between keys is
+      eased; one key = a locked-off shot. Sound is copied if the source has any.
+"""
+import json, math, pathlib, subprocess, sys
+
+try:
+    import cv2, numpy as np
+except ImportError:  # first use in a session: ~10 s
+    subprocess.check_call(["uv", "pip", "install", "-q", "--python", sys.executable, "opencv-python-headless", "numpy"])
+    import cv2, numpy as np
+
+
+def probe(p):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=width,height,avg_frame_rate:format=duration", "-of", "json", p], capture_output=True, text=True)
+    d = json.loads(r.stdout)
+    s = d["streams"][0]
+    a, b = s["avg_frame_rate"].split("/")
+    return s["width"], s["height"], float(a) / float(b), float(d["format"]["duration"])
+
+
+def maps(W, H, w, h, yaw, pitch, roll, fov):
+    f = math.tan(math.radians(fov) / 2)
+    x, y = np.meshgrid(np.linspace(-f, f, w, dtype=np.float32), np.linspace(-f * h / w, f * h / w, h, dtype=np.float32))
+    d = np.stack([x, -y, np.ones_like(x)], -1)  # camera: x right, y up, z forward
+    ya, pi, ro = (math.radians(v) for v in (yaw, pitch, roll))
+    Rz = np.array([[math.cos(ro), -math.sin(ro), 0], [math.sin(ro), math.cos(ro), 0], [0, 0, 1]])
+    Rx = np.array([[1, 0, 0], [0, math.cos(pi), math.sin(pi)], [0, -math.sin(pi), math.cos(pi)]])
+    Ry = np.array([[math.cos(ya), 0, math.sin(ya)], [0, 1, 0], [-math.sin(ya), 0, math.cos(ya)]])
+    d = d @ (Ry @ Rx @ Rz).T.astype(np.float32)
+    lon = np.arctan2(d[..., 0], d[..., 2])
+    lat = np.arctan2(d[..., 1], np.hypot(d[..., 0], d[..., 2]))
+    return ((lon / (2 * math.pi) + 0.5) * W - 0.5).astype(np.float32), ((0.5 - lat / math.pi) * H - 0.5).astype(np.float32)
+
+
+def view(frame, w, h, yaw, pitch, roll, fov):
+    H, W = frame.shape[:2]
+    mx, my = maps(W, H, w, h, yaw, pitch, roll, fov)
+    # Lanczos when magnifying, area-like (via a pre-shrunk source) is not needed at these sizes.
+    return cv2.remap(frame, mx, my, cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_WRAP)
+
+
+def cam_at(keys, t):
+    if t <= keys[0]["t"]:
+        return keys[0]
+    for a, b in zip(keys, keys[1:]):
+        if t <= b["t"]:
+            u = (t - a["t"]) / max(b["t"] - a["t"], 1e-6)
+            u = u * u * (3 - 2 * u)  # ease in and out
+            out = {}
+            for k in ("yaw", "pitch", "roll", "fov"):
+                d = b[k] - a[k]
+                if k == "yaw":
+                    d = (d + 180) % 360 - 180  # the short way round
+                out[k] = a[k] + d * u
+            return out
+    return keys[-1]
+
+
+def opt(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def main():
+    a = sys.argv[1:]
+    if len(a) < 2 or a[0] not in ("look", "render"):
+        sys.exit(__doc__)
+    src = a[1]
+    W, H, fps, dur = probe(src)
+    if abs(W / H - 2) > 0.05:
+        sys.exit(f"reframe-360: {src} is {W}x{H}, not a 2:1 equirectangular video. Export it from Antigravity Studio as '360 video' first.")
+    if a[0] == "look":
+        at = float(opt(a, "--at", dur / 2))
+        out = opt(a, "-o", str(pathlib.Path(src).with_suffix("")) + f"-look-{at:g}s.jpg")
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(at), "-i", src, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                             capture_output=True).stdout
+        frame = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
+        cells = [("front  yaw 0", 0, 0), ("right  yaw 90", 90, 0), ("back  yaw 180", 180, 0), ("left  yaw -90", -90, 0),
+                 ("front-down  pitch -45", 0, -45), ("straight down  pitch -90", 0, -90)]
+        tiles = []
+        for label, yaw, pitch in cells:
+            im = view(frame, 640, 360, yaw, pitch, 0, 100)
+            cv2.putText(im, label, (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 4)
+            cv2.putText(im, label, (12, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+            tiles.append(im)
+        cv2.imwrite(out, np.vstack([np.hstack(tiles[:3]), np.hstack(tiles[3:])]))
+        print(out)
+        return
+    dst = a[2]
+    w, h = map(int, opt(a, "--size", "1920x1080").split("x"))
+    start, length = float(opt(a, "--start", 0)), float(opt(a, "--duration", 0)) or None
+    length = min(length or dur - start, dur - start)
+    keys = sorted(json.loads(pathlib.Path(opt(a, "--keys")).read_text()), key=lambda k: k["t"])
+    last = {"yaw": 0, "pitch": 0, "roll": 0, "fov": 100}
+    for k in keys:  # a key may leave out what does not change
+        last = {**last, **k}
+        k.update(last)
+    dec = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-ss", str(start), "-t", str(length), "-i", src,
+                            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
+    enc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}", "-r", f"{fps}",
+                            "-i", "-", "-ss", str(start), "-t", str(length), "-i", src, "-map", "0:v", "-map", "1:a?",
+                            "-c:v", "libx264", "-preset", "fast", "-crf", opt(a, "--crf", "16"), "-pix_fmt", "yuv420p",
+                            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                            "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", dst], stdin=subprocess.PIPE)
+    n, size, cache = 0, W * H * 3, (None, None)
+    while True:
+        raw = dec.stdout.read(size)
+        if len(raw) < size:
+            break
+        c = cam_at(keys, n / fps)
+        sig = tuple(round(c[k], 4) for k in ("yaw", "pitch", "roll", "fov"))
+        if cache[0] != sig:
+            cache = (sig, maps(W, H, w, h, *sig))
+        enc.stdin.write(cv2.remap(np.frombuffer(raw, np.uint8).reshape(H, W, 3), *cache[1], cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_WRAP).tobytes())
+        n += 1
+    enc.stdin.close()
+    if enc.wait() or n == 0:
+        sys.exit("reframe-360: render failed")
+    print(f"{dst}: {n} frames, {n / fps:.1f}s at {w}x{h}")
+
+
+main()
+PY
+chmod 0755 /usr/local/bin/reframe-360
+log "footage-intake, video-finish, dropbox-files and reframe-360 ready"
 
 # 4. The skill.
 mkdir -p "$SKILLS/video-editor"
@@ -303,11 +638,17 @@ you only see frames you extract, so **measure and look; never assume**.
 
 ## 1. Get the footage
 
-- **Dropbox** (best for big files): find the files with `mcp__Dropbox__search`
-  or `list_folder`, get links with `mcp__Dropbox__download_link` (up to 25 per
+- **Dropbox, the usual way**: each job is a folder in the editing folder
+  (`Dropbox/Apps/<app name>/<job>/` with an App-folder app, where `/` below
+  is that app folder). `dropbox-files ls /` shows the jobs;
+  `dropbox-files pull "/<job>" ~/video-jobs/<job>/footage` downloads every
+  file in it (it skips earlier `FINAL...` uploads).
+- **Dropbox, anywhere else in the account** (or if `dropbox-files check` says
+  it is not connected): find the files with `mcp__Dropbox__search` or
+  `list_folder`, get links with `mcp__Dropbox__download_link` (up to 25 per
   call), and download each with `curl -fsSL -o <name> "<url>"` straight away.
   Each link works **once** and expires in 10 minutes: no HEAD, no retry on the
-  same link.
+  same link. This route can download but cannot upload.
 - **Uploaded in the chat**: copy the files into the job folder.
 - **A public link**: `yt-dlp` or `curl`. Never cookies or logins.
 - Put everything in one job folder, `~/video-jobs/<short-name>/footage/`, and
@@ -420,7 +761,12 @@ its skill for the format, its check and its review. On top of that:
 5. Up to three fix-and-check rounds, then deliver anyway and list what is
    still not right.
 
-Deliver the file with SendUserFile (`display: render`) and say in a few lines:
+Name the file `FINAL - <job> - <shape> v1.mp4` (v2, v3 for revisions) and
+upload it to the job's own Dropbox folder:
+`dropbox-files push "FINAL - <job> - 9x16 v1.mp4" "/<job>"`. It never
+overwrites: Dropbox keeps every version. Also send it with SendUserFile
+(`display: render`). If Dropbox is not connected, say so and send the file in
+the chat only. Then say in a few lines:
 length, shape, what is in it, what you left out and why, any music or licence
 note, and what you could not check (you cannot hear it: give the numbers).
 Offer the other shapes if they would help.
@@ -432,6 +778,51 @@ project, then a new render with a new file name (`-v2`). Never re-transcribe
 or re-convert what is already in `_intake/`. The container is wiped when the
 session ends: tell the user the final files are theirs to save, and that the
 source footage should stay in Dropbox so a later session can rebuild.
+
+## 360 footage (Antigravity A1 drone, Insta360)
+
+Antigravity Studio and Insta360 Studio are Windows/Mac desktop apps and cannot
+run here. The user exports from Studio first: open the clip, choose **360
+video** on export (H.264 or H.265, full resolution, stabilisation on), which
+gives a 2:1 "equirectangular" MP4 (7680x3840 for the A1). Raw `.insv` files
+are two fisheye images and are not usable as they are; ask for the export.
+
+A 360 clip is a camera you point afterwards:
+
+```bash
+reframe-360 look clip.mp4 --at 12          # what is all around at 12 s
+reframe-360 render clip.mp4 shot.mp4 --keys keys.json --start 10 --duration 6
+```
+
+`look` writes one image with front, right, back, left, front-down and
+straight-down views; read it, then write keyframes (`yaw` + right, `pitch` +
+up, `fov` 60 tight to 120 wide). `--size 1080x1920` frames a vertical shot
+directly. Each rendered shot is then an ordinary clip for the edit. Look at
+several moments of a clip before choosing: the subject moves around the
+sphere as the drone flies. Keep moves slow (under about 30 degrees a second)
+and hold the horizon level (`roll` 0) unless a tilt is the point. Rendering
+8K takes about 8 s per second of video. A narrow `fov` enlarges a small part
+of the sphere, so below about 70 it turns soft. `footage-intake` contact
+sheets of a 360 clip look stretched; that is normal.
+
+## Connecting Dropbox (once per environment)
+
+Only the user can do steps 1 and 4. Never print the refresh token in the chat.
+
+1. The user creates a Dropbox app: dropbox.com/developers/apps, Create app,
+   Scoped access, **App folder**, a name (for example "Claude Video Editor").
+   On the **Permissions** tab tick `files.metadata.read`, `files.content.read`
+   and `files.content.write`, then Submit. On **Settings** copy the **App key**
+   (not the secret; it is not needed).
+2. `dropbox-files auth --app-key <App key>` prints a link. The user opens it,
+   clicks Allow, and pastes back the code Dropbox shows (single use).
+3. `dropbox-files auth <code>`, then `dropbox-files check`. Dropbox now works
+   for this session.
+4. For every later session, the user saves two **Environment variables** in
+   the environment (session title bar, environment menu, Edit):
+   `DROPBOX_APP_KEY` and `DROPBOX_REFRESH_TOKEN`, copied from
+   `~/.config/dropbox-files/credentials.json` (copy that file to the
+   scratchpad so they can open it; delete the copy afterwards).
 
 ## Rights
 
