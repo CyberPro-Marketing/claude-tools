@@ -84,6 +84,7 @@ setup line (`... | CLAUDE_TOOLS_SKIP=musicgen bash`):
 | **rea** (`tools/rea.sh`) | [REA](https://github.com/morluto/rea) ("Reverse Engineer Anything", MIT): an MCP server (`rea`, pinned `rea-agents@6.7.0` via npx) and its `reverse-engineer-anything` skill, for taking apart software without its source: websites (attaches to a Chromium over CDP), JavaScript/Electron apps, Go/Rust/WASM/SQLite and many other formats, and compiled programs once Ghidra is added. Also a `ghidra-setup` skill that tells any session how to add Ghidra on demand, and `MCP_TIMEOUT=90000` | ~1 s, measured 2026-10-22. REA itself (~250 MB with dependencies) downloads through npx when Claude starts the server: ~27 s on a fresh container |
 | **remotion** (`tools/remotion.sh`) | Remotion's official Claude Code plugin: 12 skills (`remotion-create`, `remotion-best-practices`, `remotion-render`, `remotion-captions`, `remotion-maps`, …) for building videos and stills in React and rendering them to MP4 or PNG. Remotion itself is a per-project npm dependency that `npx create-video` adds, so it costs nothing until a session makes a Remotion project | ~4 s fresh, ~0 s repeat, measured 2026-10-08. A project's first render downloads Remotion's own headless Chrome (~236 MB, a few seconds) |
 | **security-scanners** (`tools/security-scanners.sh`) | Security checks that give true answers from a cloud session, where three of the security skills' own checks do not (see below). Four commands, Python standard library and curl only: `doh <TYPE> <name>` (DNS over HTTPS), `email-auth-check <domain>` (SPF, DMARC, MX, DKIM, with findings in plain words), `headers-check <url>` (the headers skill's script, refusing to grade a site that did not answer) and `tls-check <host>` (TLS measured from outside by Qualys SSL Labs; an active test, so Claude asks first). A `security-scanners` skill says when to use them and each security skill points to it. The scanners themselves are **on demand** (`on-demand/security-scanners.sh`): Gitleaks 8.30.1, OSV-Scanner 2.7.1, GuardDog 3.2.0, dnstwist 20250130 | 0 s, measured 2026-11-27. On demand: 115 s and 238 MB fresh, 0 s repeat |
+| **security-check** (`tools/security-check.sh`) | One security scorecard per project, the same fourteen rows every time: the ten areas of Lovable's security panel (database security, public access, vulnerable dependencies, sign-in and accounts, access permissions, private data, keys and passwords, user input, app actions, payments) plus headers, TLS, email spoofing and lookalike domains. `security-check <repo>` runs the automatic half (osv-scanner, gitleaks on the history, secret shapes in the scripts the live site ships, risky SQL in migrations, every route with no sign-in check, headers, email records), prints the scorecard, writes JSON, and with `--baseline` says what is new, which is what a scheduled scan reports. `lookalike-check <domain>` finds registered lookalikes where `dnstwist --registered` never finishes. A `security-check` skill holds the checklist for the six areas only a reader of the code can judge, the live-database queries, and the scorecard format. Python standard library only | 0 s, measured 2026-12-11 |
 | **skill-picks** (`tools/skill-picks.sh`) | Hand-picked skills, each collection pinned to a commit and fetched sparsely (only the chosen folders). From [K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) (MIT, `a25cf9e`): `market-research-reports`, `timesfm-forecasting` (with a rule to use the Apache-licensed TimesFM 2.5 weights), `markitdown`. From [mukul975/Anthropic-Cybersecurity-Skills](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (Apache-2.0, `54a7988`; independent, not made by Anthropic): security-headers audit, SSL/TLS assessment, DMARC/DKIM/SPF, Gitleaks secret scanning, malicious npm packages, OWASP API Top 10, web vulnerability triage, typosquatting domains, each with a rule appended: **Adam's own systems only, passive checks first, ask before any active test** | ~2 s fresh, 0 s repeat, measured 2026-11-04 |
 | **video-editor** (`tools/video-editor.sh`) | Makes Claude a video editor for Adam's own clips and photos. [Kinocut](https://github.com/KyaniteLabs/kinocut) (Apache-2.0, formerly mcp-video), pinned `2.0.1` in `/opt/kinocut-venv`: CLI `kino` and MCP server `kinocut` for trimming, merging, silence removal, stabilising, scene detection, loudness and quality gates. `/usr/local/bin/footage-intake <folder> --conform` (inventory, contact sheets, word-timed transcripts; converts HEVC/HDR/10-bit video and HEIC photos to files every tool reads). `/usr/local/bin/video-finish in.mp4 out.mp4` (two-pass loudness to -14 LUFS, web-ready H.264, measured QC report and contact sheet). `/usr/local/bin/reframe-360` (point a camera inside 360 drone footage) and `/usr/local/bin/dropbox-files` (pull a job folder, push finished files; needs the Dropbox keys). A `video-editor` skill with the house workflow; the edit itself is built in HyperFrames | ~3 s fresh and 93 MB, ~1 s repeat, measured 2026-11-19 |
 | **video-watch** (`tools/video-watch.sh`) | Lets Claude watch a video. [yt-dlp](https://github.com/yt-dlp/yt-dlp) (public domain) in `/opt/yt-dlp-venv`, linked at `/usr/local/bin/yt-dlp`, set to `--js-runtimes node`, upgraded when its release is over 14 days old (not pinned: sites change and old releases stop working). `/usr/local/bin/watch-video <link or file> [folder]` downloads (720p max), transcribes with whisper-cli and takes 12 frames plus a contact sheet. A `watch-video` skill says when to use it and its limits | ~13 s fresh, ~1 s repeat, measured 2026-10-27 |
@@ -296,6 +297,44 @@ by itself (1.26.11 and 1.27.4 against the container's 1.24.7), which is most
 of the 115 s. `sslyze` is left out on purpose. **Versions are pinned**; to
 update, bump one in `on-demand/security-scanners.sh` and rerun the tests above.
 
+**security-check** (added 2026-12-11). Adam compared the checks so far with
+Lovable's security panel: two of its ten areas were covered. This gives every
+project the same scorecard, and a scheduled scan something to compare against.
+
+- Per-project settings live in `<repo>/security-check.json`: sites, domains,
+  the repo's own sign-in helper names (`authMarkers`), routes that are public
+  on purpose (`publicRoutes`), paths to skip (`ignore`) and findings Adam has
+  accepted, each with a reason and date.
+- The routes and database rows are **leads, not verdicts**. A route with no
+  marker may be public on purpose; the repo's SQL can differ from the live
+  database, which the skill says to check through the Supabase connector.
+- Scorecards go in the project's own repo (`docs/SECURITY.md` and
+  `docs/security-scorecard.json`), and only when that repo is private. This
+  repo is public: no project's findings belong here.
+- `dnstwist --registered` asks for A, NS and MX on every variation; NS and MX
+  never answer here, so on a 22-character name (about 20,000 variations) it ran
+  past 25 minutes and printed nothing, three times. `lookalike-check` asks for
+  the address only, in parallel, retrying timeouts with fewer threads.
+
+Tested 2026-12-11, from scratch through `setup.sh` twice (0 s both times):
+
+- `security-check` on food-truck-association with its three sites: 33 s.
+  11 package advisories, no secrets in 54 commits or in 16 shipped script
+  files per site, 265 routes of which 59 have no sign-in check in their code
+  (public pages, webhooks and token links among them), headers grade A on all
+  three, DMARC findings matching `email-auth-check`.
+- Two false readings fixed on that run: `form.get("file")` and
+  `c.get("auth")` were counted as routes (only paths starting `/` or `*` count
+  now), and handlers that sign the caller in through a helper defined in the
+  same file showed as unguarded (calling such a helper counts now). A loop
+  that enables row-level security for a whole schema is recognised.
+- `--baseline`: the same result gives "New: 0", exit 0; with one finding
+  removed from the baseline it is listed as new and the exit code is 1.
+- `lookalike-check adambossin.com`: 7,789 variations in 4 min 44 s, found
+  `adambossi.com`, the same result as dnstwist on 2026-11-27.
+- Not tested: `--tls` and `--lookalikes` inside `security-check` (each calls a
+  command tested on its own), and a lockfile other than pnpm's.
+
 **video-editor** (added 2026-11-19): Adam sends clips and photos, Claude
 returns a finished video. Tested end to end in this session on public test
 footage (three 1080p clips at 24, 29.97 and 60 fps, a photo, a Kokoro voice
@@ -443,7 +482,7 @@ credits per use; say what a run will cost before starting one.
 `setup.sh` never runs them; a skill installed by a `tools/` script tells
 Claude when and how. Currently: `ghidra.sh` (via the `ghidra-setup` skill),
 `crawl4ai.sh` (via the `crawl-site` skill) and `security-scanners.sh` (via the
-`security-scanners` skill).
+`security-scanners` and `security-check` skills).
 
 ---
 

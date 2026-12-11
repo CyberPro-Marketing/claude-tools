@@ -143,6 +143,18 @@ right: `tls-check` (SSL measured from outside by Qualys SSL Labs),
 (dnstwist) install themselves the first time a session needs one (about
 2 minutes).
 
+### security-check
+
+A security scorecard for any project, the same fourteen rows every time: the
+ten areas Lovable's security panel checks (database security, public access,
+vulnerable packages, sign-in, access permissions, private data, keys and
+passwords, user input, app actions, payments) plus security headers, SSL,
+email spoofing and lookalike domains. `security-check <repo>` runs the
+automatic half in about a minute; Claude does the rest by reading the code
+against a fixed checklist. Each project keeps its scorecard in its own repo,
+so a later run, or a weekly scheduled scan, shows what changed. Nothing at
+session start.
+
 ### find-skills
 
 Vercel's skill finder: ask "is there a skill for X" and Claude searches the
