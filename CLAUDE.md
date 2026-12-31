@@ -83,7 +83,7 @@ setup line (`... | CLAUDE_TOOLS_SKIP=musicgen bash`):
 | **instagram-grab** (`tools/instagram-grab.sh`) | Saves a partner's Instagram post or reel for reposting and their content library. `/usr/local/bin/ig-grab <Apify dataset id> --partner "Name"` downloads every carousel slide full size, reels with video and sound merged (Instagram serves them separately; ffmpeg joins them), and writes `caption.txt`, `repost.txt` (caption + `📸 @handle`) and `info.json` into `<partner>/<date>_<handle>_<code>/`; uploads to Dropbox `/Partner Content/…` when the Dropbox keys are set. Scraping is the Apify connector's `apify/instagram-scraper` (~$0.0023 a post), steered by the `instagram-grab` skill. Python standard library only | ~0 s fresh and repeat, measured 2026-10-28 |
 | **rea** (`tools/rea.sh`) | [REA](https://github.com/morluto/rea) ("Reverse Engineer Anything", MIT): an MCP server (`rea`, pinned `rea-agents@6.7.0` via npx) and its `reverse-engineer-anything` skill, for taking apart software without its source: websites (attaches to a Chromium over CDP), JavaScript/Electron apps, Go/Rust/WASM/SQLite and many other formats, and compiled programs once Ghidra is added. Also a `ghidra-setup` skill that tells any session how to add Ghidra on demand, and `MCP_TIMEOUT=90000` | ~1 s, measured 2026-10-22. REA itself (~250 MB with dependencies) downloads through npx when Claude starts the server: ~27 s on a fresh container |
 | **remotion** (`tools/remotion.sh`) | Remotion's official Claude Code plugin: 12 skills (`remotion-create`, `remotion-best-practices`, `remotion-render`, `remotion-captions`, `remotion-maps`, …) for building videos and stills in React and rendering them to MP4 or PNG. Remotion itself is a per-project npm dependency that `npx create-video` adds, so it costs nothing until a session makes a Remotion project | ~4 s fresh, ~0 s repeat, measured 2026-10-08. A project's first render downloads Remotion's own headless Chrome (~236 MB, a few seconds) |
-| **sedona-trail-videos** (`tools/sedona-trail-videos.sh`) | The recipe for Adam's SedonaPassport trail videos from his Antigravity A1 360 drone footage. A `sedona-trail-videos` skill (where the files are in Dropbox, the steps in order, the house look, the limits) and `/usr/local/bin/trail-video`: `shots` renders camera moves from the 360 file one at a time and joins them, `music` makes a draft bed, `project` records the voice lines and writes the HyperFrames project with title, stat chips, watermark and end card. Needs hyperframes and video-editor. Python standard library only | 0 s, measured 2026-12-31 |
+| **sedona-trail-videos** (`tools/sedona-trail-videos.sh`) | The two templates for Adam's SedonaPassport trail videos from his Antigravity A1 360 drone footage, so every trail's videos look the same: **widescreen** (1920x1080) and **Instagram Reel** (1080x1920, tiny-planet opening, Instagram safe area). A `sedona-trail-videos` skill (where the files are in Dropbox, the steps in order, the fixed house look, the limits), reference pictures of the approved look beside it, and `/usr/local/bin/trail-video`: `example` / `example reel` print a filled-in config, `shots` renders camera moves from the 360 file one at a time (and the planet) and joins them, `music` makes a draft bed, `project` records the voice lines and writes the HyperFrames project in the layout that `size` picks. Needs hyperframes and video-editor. Python standard library only | 0 s, measured 2026-12-31 |
 | **security-scanners** (`tools/security-scanners.sh`) | Security checks that give true answers from a cloud session, where three of the security skills' own checks do not (see below). Four commands, Python standard library and curl only: `doh <TYPE> <name>` (DNS over HTTPS), `email-auth-check <domain>` (SPF, DMARC, MX, DKIM, with findings in plain words), `headers-check <url>` (the headers skill's script, refusing to grade a site that did not answer) and `tls-check <host>` (TLS measured from outside by Qualys SSL Labs; an active test, so Claude asks first). A `security-scanners` skill says when to use them and each security skill points to it. The scanners themselves are **on demand** (`on-demand/security-scanners.sh`): Gitleaks 8.30.1, OSV-Scanner 2.7.1, GuardDog 3.2.0, dnstwist 20250130 | 0 s, measured 2026-11-27. On demand: 115 s and 238 MB fresh, 0 s repeat |
 | **skill-picks** (`tools/skill-picks.sh`) | Hand-picked skills, each collection pinned to a commit and fetched sparsely (only the chosen folders). From [K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) (MIT, `a25cf9e`): `market-research-reports`, `timesfm-forecasting` (with a rule to use the Apache-licensed TimesFM 2.5 weights), `markitdown`. From [mukul975/Anthropic-Cybersecurity-Skills](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (Apache-2.0, `54a7988`; independent, not made by Anthropic): security-headers audit, SSL/TLS assessment, DMARC/DKIM/SPF, Gitleaks secret scanning, malicious npm packages, OWASP API Top 10, web vulnerability triage, typosquatting domains, each with a rule appended: **Adam's own systems only, passive checks first, ask before any active test** | ~2 s fresh, 0 s repeat, measured 2026-11-04 |
 | **video-editor** (`tools/video-editor.sh`) | Makes Claude a video editor for Adam's own clips and photos. [Kinocut](https://github.com/KyaniteLabs/kinocut) (Apache-2.0, formerly mcp-video), pinned `2.0.1` in `/opt/kinocut-venv`: CLI `kino` and MCP server `kinocut` for trimming, merging, silence removal, stabilising, scene detection, loudness and quality gates. `/usr/local/bin/footage-intake <folder> --conform` (inventory, contact sheets, word-timed transcripts; converts HEVC/HDR/10-bit video and HEIC photos to files every tool reads). `/usr/local/bin/video-finish in.mp4 out.mp4` (two-pass loudness to -14 LUFS, web-ready H.264, measured QC report and contact sheet). `/usr/local/bin/reframe-360` (point a camera inside 360 drone footage) and `/usr/local/bin/dropbox-files` (pull a job folder, push finished files; needs the Dropbox keys). A `video-editor` skill with the house workflow; the edit itself is built in HyperFrames | ~3 s fresh and 93 MB, ~1 s repeat, measured 2026-11-19 |
@@ -377,24 +377,27 @@ passed and its frames matched the delivered video.
 - **The Dropbox connector's `put_file` cannot upload from a cloud session**
   ("request must declare file upload capability"). Finished videos go out
   through SendUserFile until `dropbox-files` has its keys.
-- **Tiny-planet views work with plain ffmpeg**:
-  `v360=e:sg:pitch=-90:d_fov=290` on a frame gave a correct little planet.
-  Not in `trail-video` yet.
-- Only the 16:9 layout is in `trail-video project`. The Chimney Rock Reel
-  (9:16, tiny-planet opening, seven different angles) was built by hand; its
-  shot list and vertical layout are in `reference/sedona-trail-videos/`
-  (installed beside the skill in
-  `~/.claude/skills/sedona-trail-videos/reference/`) and the skill says how
-  to reuse them.
-- **Instagram safe area for the Reel** (Adam, 2026-12-31: the logo and text
-  must never be cut off). The feed and profile grid crop a Reel to its
-  middle, losing about the top and bottom 285 px; the caption and buttons
-  cover the bottom 420 px and the lower right edge. These are published
-  figures, not measured in the app. The template keeps the logo and all words
-  between 300 px and 1330 px from the top: watermark at 300 px, title at
-  425 px. The 9:16 end card is shown inset over a blurred copy of itself so
-  its sign, QR code and offer stay in view. Reel v1 had the logo at 186 px,
-  which the feed crop cut in half.
+- **Both templates are in the tool** (2026-12-31, later the same day).
+  Adam: "We build a template for both wide and IG reels ... We want all our
+  videos to look the same in style." `"size"` in trail.json picks the layout
+  in `trail-video project`; `"planet"` adds the spinning tiny-planet opening
+  in `trail-video shots` (plain ffmpeg: `v360=e:sg:pitch=-90:d_fov=324` into
+  a 2420 px square, `rotate`, then crop; the big square keeps the turning
+  corners out of frame). `trail-video example reel` prints the Chimney Rock
+  Reel. Tested by rebuilding that Reel from the tool alone: HyperFrames'
+  check passed and the frames matched the hand-built v2 Adam approved.
+- **The style is fixed in the tool on purpose.** A session chooses shots and
+  words only. `reference/sedona-trail-videos/` holds frames of the approved
+  videos (`look-widescreen.jpg`, `look-reel.jpg`) and `reel-safe-area.jpg`;
+  the installer copies them beside the skill. When Adam approves a change of
+  style, change the tool, rebuild Chimney Rock, and replace those pictures.
+- **Instagram safe area for the Reel** (Adam: the logo and text must never
+  be cut off). The feed and profile grid crop a Reel to its middle, losing
+  about the top and bottom 285 px; the caption and buttons cover the bottom
+  420 px and the lower right edge. Published figures, not measured in the
+  app. The template keeps the logo and all words between 300 px and 1330 px
+  from the top; the 9:16 end card is shown inset over a blurred copy of
+  itself. Reel v1 had the logo at 186 px, which the feed crop cut in half.
 - `prompts/sedona-trail-video.md` is the first message for a new trail video
   session.
 
