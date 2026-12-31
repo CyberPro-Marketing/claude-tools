@@ -1,0 +1,209 @@
+{
+ "size": "1080x1920",
+ "kicker": "Sedona trail review",
+ "title": "Chimney Rock",
+ "sub": "Thunder Mountain Trail & Chimney Rock Pass Loop \u00b7 West Sedona",
+ "stats": [
+  [
+   "Distance",
+   "1.8 mi"
+  ],
+  [
+   "Climb",
+   "+360 ft"
+  ],
+  [
+   "Time",
+   "~53 min"
+  ],
+  [
+   "Difficulty",
+   "Moderate"
+  ],
+  [
+   "Route",
+   "Loop"
+  ]
+ ],
+ "features": [
+  [
+   "Family",
+   "Kid friendly"
+  ],
+  [
+   "Dogs",
+   "On leash"
+  ],
+  [
+   "Expect",
+   "Big views"
+  ]
+ ],
+ "tip": [
+  "Best light",
+  "Late afternoon,<br>when the red rock glows"
+ ],
+ "cta": [
+  "Free trail guide",
+  "Map, 3D flyover &amp; offline maps<br>SedonaPassport.com"
+ ],
+ "voice": "af_heart",
+ "vo": {
+  "title": "This is Chimney Rock, in West Sedona.",
+  "stats": "The Thunder Mountain and Chimney Rock Pass loop is one point eight miles, with three hundred sixty feet of climb.",
+  "features": "It's rated moderate, and takes about an hour. Good for kids, and dogs on a leash.",
+  "tip": "Go late in the day, when the red rock glows.",
+  "cta": "Get the full trail guide, free, at Sedona Passport dot com."
+ },
+ "on": {
+  "title": [
+   1,
+   1
+  ],
+  "stats": [
+   3,
+   4
+  ],
+  "features": [
+   5,
+   5
+  ],
+  "tip": [
+   6,
+   6
+  ],
+  "cta": [
+   7,
+   7
+  ]
+ },
+ "end_seconds": 5.0,
+ "shots": [
+  {
+   "start": 23.5,
+   "duration": 6.0,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": 180,
+     "pitch": -8,
+     "fov": 62
+    },
+    {
+     "t": 6,
+     "yaw": 165,
+     "pitch": 0,
+     "fov": 62
+    }
+   ]
+  },
+  {
+   "start": 33.5,
+   "duration": 6.0,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": 62,
+     "pitch": 6,
+     "fov": 62
+    },
+    {
+     "t": 6,
+     "yaw": 93,
+     "pitch": 14,
+     "fov": 54
+    }
+   ]
+  },
+  {
+   "start": 63.5,
+   "duration": 6.0,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": 180,
+     "pitch": -88,
+     "fov": 64
+    },
+    {
+     "t": 6,
+     "yaw": 215,
+     "pitch": -84,
+     "fov": 64
+    }
+   ]
+  },
+  {
+   "start": 54.0,
+   "duration": 6.0,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": -102,
+     "pitch": 6,
+     "fov": 62
+    },
+    {
+     "t": 6,
+     "yaw": -82,
+     "pitch": 8,
+     "fov": 58
+    }
+   ]
+  },
+  {
+   "start": 70.0,
+   "duration": 6.0,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": 180,
+     "pitch": -32,
+     "fov": 64
+    },
+    {
+     "t": 6,
+     "yaw": 198,
+     "pitch": 6,
+     "fov": 62
+    }
+   ]
+  },
+  {
+   "start": 88.0,
+   "duration": 6.0,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": -110,
+     "pitch": -14,
+     "fov": 64
+    },
+    {
+     "t": 6,
+     "yaw": -62,
+     "pitch": -14,
+     "fov": 64
+    }
+   ]
+  },
+  {
+   "start": 100.0,
+   "duration": 6.5,
+   "keys": [
+    {
+     "t": 0,
+     "yaw": 96,
+     "pitch": -12,
+     "fov": 60
+    },
+    {
+     "t": 6.5,
+     "yaw": 86,
+     "pitch": -4,
+     "fov": 66
+    }
+   ]
+  }
+ ]
+}

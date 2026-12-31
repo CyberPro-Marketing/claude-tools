@@ -83,6 +83,7 @@ setup line (`... | CLAUDE_TOOLS_SKIP=musicgen bash`):
 | **instagram-grab** (`tools/instagram-grab.sh`) | Saves a partner's Instagram post or reel for reposting and their content library. `/usr/local/bin/ig-grab <Apify dataset id> --partner "Name"` downloads every carousel slide full size, reels with video and sound merged (Instagram serves them separately; ffmpeg joins them), and writes `caption.txt`, `repost.txt` (caption + `📸 @handle`) and `info.json` into `<partner>/<date>_<handle>_<code>/`; uploads to Dropbox `/Partner Content/…` when the Dropbox keys are set. Scraping is the Apify connector's `apify/instagram-scraper` (~$0.0023 a post), steered by the `instagram-grab` skill. Python standard library only | ~0 s fresh and repeat, measured 2026-10-28 |
 | **rea** (`tools/rea.sh`) | [REA](https://github.com/morluto/rea) ("Reverse Engineer Anything", MIT): an MCP server (`rea`, pinned `rea-agents@6.7.0` via npx) and its `reverse-engineer-anything` skill, for taking apart software without its source: websites (attaches to a Chromium over CDP), JavaScript/Electron apps, Go/Rust/WASM/SQLite and many other formats, and compiled programs once Ghidra is added. Also a `ghidra-setup` skill that tells any session how to add Ghidra on demand, and `MCP_TIMEOUT=90000` | ~1 s, measured 2026-10-22. REA itself (~250 MB with dependencies) downloads through npx when Claude starts the server: ~27 s on a fresh container |
 | **remotion** (`tools/remotion.sh`) | Remotion's official Claude Code plugin: 12 skills (`remotion-create`, `remotion-best-practices`, `remotion-render`, `remotion-captions`, `remotion-maps`, …) for building videos and stills in React and rendering them to MP4 or PNG. Remotion itself is a per-project npm dependency that `npx create-video` adds, so it costs nothing until a session makes a Remotion project | ~4 s fresh, ~0 s repeat, measured 2026-10-08. A project's first render downloads Remotion's own headless Chrome (~236 MB, a few seconds) |
+| **sedona-trail-videos** (`tools/sedona-trail-videos.sh`) | The recipe for Adam's SedonaPassport trail videos from his Antigravity A1 360 drone footage. A `sedona-trail-videos` skill (where the files are in Dropbox, the steps in order, the house look, the limits) and `/usr/local/bin/trail-video`: `shots` renders camera moves from the 360 file one at a time and joins them, `music` makes a draft bed, `project` records the voice lines and writes the HyperFrames project with title, stat chips, watermark and end card. Needs hyperframes and video-editor. Python standard library only | 0 s, measured 2026-12-31 |
 | **security-scanners** (`tools/security-scanners.sh`) | Security checks that give true answers from a cloud session, where three of the security skills' own checks do not (see below). Four commands, Python standard library and curl only: `doh <TYPE> <name>` (DNS over HTTPS), `email-auth-check <domain>` (SPF, DMARC, MX, DKIM, with findings in plain words), `headers-check <url>` (the headers skill's script, refusing to grade a site that did not answer) and `tls-check <host>` (TLS measured from outside by Qualys SSL Labs; an active test, so Claude asks first). A `security-scanners` skill says when to use them and each security skill points to it. The scanners themselves are **on demand** (`on-demand/security-scanners.sh`): Gitleaks 8.30.1, OSV-Scanner 2.7.1, GuardDog 3.2.0, dnstwist 20250130 | 0 s, measured 2026-11-27. On demand: 115 s and 238 MB fresh, 0 s repeat |
 | **skill-picks** (`tools/skill-picks.sh`) | Hand-picked skills, each collection pinned to a commit and fetched sparsely (only the chosen folders). From [K-Dense-AI/scientific-agent-skills](https://github.com/K-Dense-AI/scientific-agent-skills) (MIT, `a25cf9e`): `market-research-reports`, `timesfm-forecasting` (with a rule to use the Apache-licensed TimesFM 2.5 weights), `markitdown`. From [mukul975/Anthropic-Cybersecurity-Skills](https://github.com/mukul975/Anthropic-Cybersecurity-Skills) (Apache-2.0, `54a7988`; independent, not made by Anthropic): security-headers audit, SSL/TLS assessment, DMARC/DKIM/SPF, Gitleaks secret scanning, malicious npm packages, OWASP API Top 10, web vulnerability triage, typosquatting domains, each with a rule appended: **Adam's own systems only, passive checks first, ask before any active test** | ~2 s fresh, 0 s repeat, measured 2026-11-04 |
 | **video-editor** (`tools/video-editor.sh`) | Makes Claude a video editor for Adam's own clips and photos. [Kinocut](https://github.com/KyaniteLabs/kinocut) (Apache-2.0, formerly mcp-video), pinned `2.0.1` in `/opt/kinocut-venv`: CLI `kino` and MCP server `kinocut` for trimming, merging, silence removal, stabilising, scene detection, loudness and quality gates. `/usr/local/bin/footage-intake <folder> --conform` (inventory, contact sheets, word-timed transcripts; converts HEVC/HDR/10-bit video and HEIC photos to files every tool reads). `/usr/local/bin/video-finish in.mp4 out.mp4` (two-pass loudness to -14 LUFS, web-ready H.264, measured QC report and contact sheet). `/usr/local/bin/reframe-360` (point a camera inside 360 drone footage) and `/usr/local/bin/dropbox-files` (pull a job folder, push finished files; needs the Dropbox keys). A `video-editor` skill with the house workflow; the edit itself is built in HyperFrames | ~3 s fresh and 93 MB, ~1 s repeat, measured 2026-11-19 |
@@ -358,6 +359,31 @@ Things learned:
   only `DROPBOX_APP_KEY` and `DROPBOX_REFRESH_TOKEN` are needed; `ig-grab`
   now works without `DROPBOX_APP_SECRET` too). Tested only as far as the
   sign-in link and error messages; **waiting on Adam's Dropbox app**.
+
+**sedona-trail-videos** (added 2026-12-31). The first real A1 file went
+through `reframe-360` without changes: `chimneyrock01.mp4`, 7680x3840 H.265,
+bt709, 1 min 47 s, 2.26 GB, pulled from Dropbox in 27 s. That closes the "not
+yet tested on a real A1 export" note above. The Chimney Rock video (1920x1080,
+49 s, seven camera moves, stats from the site's trail page, badge watermark,
+Adam's end card) was made by hand, then the steps were moved into
+`trail-video` and re-run: `shots` kept the seven rendered shots and rejoined
+them (44.0 s), `project` rebuilt the overlay project, HyperFrames' check
+passed and its frames matched the delivered video.
+
+- **Render 8K shots one at a time.** Seven `reframe-360 render` jobs at once
+  were killed for lack of memory (each decode holds ~2.5 GB; the container
+  has 15 GB). `trail-video shots` runs them in sequence, ~1 minute a shot.
+- **A 44-byte MP4 in Dropbox is an export still running**, not a broken file.
+- **The Dropbox connector's `put_file` cannot upload from a cloud session**
+  ("request must declare file upload capability"). Finished videos go out
+  through SendUserFile until `dropbox-files` has its keys.
+- **Tiny-planet views work with plain ffmpeg**:
+  `v360=e:sg:pitch=-90:d_fov=290` on a frame gave a correct little planet.
+  Not in `trail-video` yet.
+- Only the 16:9 layout is in `trail-video project`. The Chimney Rock Reel
+  (9:16, tiny-planet opening, seven different angles) was built by hand; its
+  shot list and vertical layout are in `reference/sedona-trail-videos/` and
+  the skill says how to reuse them.
 
 **Looked at and left out:** Browser Use's
 [video-use](https://github.com/browser-use/video-use) (MIT; a good
