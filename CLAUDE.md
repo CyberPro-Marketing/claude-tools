@@ -382,8 +382,21 @@ passed and its frames matched the delivered video.
   Not in `trail-video` yet.
 - Only the 16:9 layout is in `trail-video project`. The Chimney Rock Reel
   (9:16, tiny-planet opening, seven different angles) was built by hand; its
-  shot list and vertical layout are in `reference/sedona-trail-videos/` and
-  the skill says how to reuse them.
+  shot list and vertical layout are in `reference/sedona-trail-videos/`
+  (installed beside the skill in
+  `~/.claude/skills/sedona-trail-videos/reference/`) and the skill says how
+  to reuse them.
+- **Instagram safe area for the Reel** (Adam, 2026-12-31: the logo and text
+  must never be cut off). The feed and profile grid crop a Reel to its
+  middle, losing about the top and bottom 285 px; the caption and buttons
+  cover the bottom 420 px and the lower right edge. These are published
+  figures, not measured in the app. The template keeps the logo and all words
+  between 300 px and 1330 px from the top: watermark at 300 px, title at
+  425 px. The 9:16 end card is shown inset over a blurred copy of itself so
+  its sign, QR code and offer stay in view. Reel v1 had the logo at 186 px,
+  which the feed crop cut in half.
+- `prompts/sedona-trail-video.md` is the first message for a new trail video
+  session.
 
 **Looked at and left out:** Browser Use's
 [video-use](https://github.com/browser-use/video-use) (MIT; a good
@@ -478,8 +491,9 @@ Claude when and how. Currently: `ghidra.sh` (via the `ghidra-setup` skill),
 `prompts/` holds the prompts Adam pastes into sessions: `website-premium.md`
 (first message of a premium client-site session: warm-up plus the high-end
 standard), `website-warmup.md` (first message of a plain website session) and
-`website-template.md` (the design brief), and `video-edit.md` (first message of a
-video-editing session). `setup.sh` never runs anything there. **When a tool is added or removed,
+`website-template.md` (the design brief), `video-edit.md` (first message of a
+video-editing session) and `sedona-trail-video.md` (first message of a trail
+video session). `setup.sh` never runs anything there. **When a tool is added or removed,
 update the tool lists in `website-premium.md` and `website-warmup.md` and the
 HOW TO WORK line in `website-template.md`**, or the warm-up will report a missing tool that was
 removed on purpose, or never ask for a new one.

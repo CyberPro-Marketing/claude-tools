@@ -546,7 +546,8 @@ Set by `trail-video project`; change it only when Adam asks.
 
 - **`trail-video project` builds 1920x1080 only.** A 9:16 Reel was made by
   hand for Chimney Rock (2026-12-31) and its files are in the claude-tools
-  repo under `reference/sedona-trail-videos/` (clone the repo to read them):
+  repo under `reference/sedona-trail-videos/`, and installed beside this
+  skill in `~/.claude/skills/sedona-trail-videos/reference/`:
   `chimney-rock-reel.trail.json` (the shots), `reel-overlay.html` and
   `reel-index.html` (the vertical layout). To make a Reel: set
   `"size": "1080x1920"` in trail.json, use fov 50-66 (the frame is narrow),
@@ -581,4 +582,11 @@ Set by `trail-video project`; change it only when Adam asks.
 
 Start a new session for each video; a long session costs far more per step.
 MD
+# The Reel template (shot list and vertical layout) sits beside the skill, so a
+# session reads it without cloning this repo.
+ref="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/reference/sedona-trail-videos"
+if [ -d "$ref" ]; then
+  mkdir -p "$SKILLS/sedona-trail-videos/reference"
+  cp -f "$ref"/* "$SKILLS/sedona-trail-videos/reference/"
+fi
 log "sedona-trail-videos skill ready"
