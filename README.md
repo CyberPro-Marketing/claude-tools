@@ -162,6 +162,14 @@ a `video-editor` skill with the workflow. The edit itself is built with
 HyperFrames. About 3 seconds at session start. Start a session with
 [`prompts/video-edit.md`](prompts/video-edit.md).
 
+### sedona-trail-videos
+
+The recipe for SedonaPassport trail videos made from Antigravity A1 360 drone
+footage: a `sedona-trail-videos` skill with the steps, the house look and the
+limits, and `trail-video`, which renders the camera moves one at a time, makes
+a draft music bed and writes the HyperFrames project (title, trail stats,
+watermark, voice, end card). Adds nothing to startup time.
+
 ### video-watch
 
 Claude can watch a video: `watch-video <link or file>` downloads it,
