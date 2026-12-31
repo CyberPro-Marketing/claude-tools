@@ -22,7 +22,9 @@ cat > /usr/local/bin/trail-video <<'PY'
 """trail-video: build a Sedona trail video from a 360 drone clip.
 
   trail-video example > trail.json
-      Print a filled-in example config (the Chimney Rock video).
+  trail-video example reel > reel.json
+      Print a filled-in example config: the Chimney Rock widescreen video, or
+      its Instagram Reel (1080x1920, tiny-planet opening, other angles).
 
   trail-video shots trail.json <360.mp4> <project dir>
       Render every shot in trail.json with reframe-360, ONE AT A TIME (an 8K
@@ -31,6 +33,8 @@ cat > /usr/local/bin/trail-video <<'PY'
       A shot already rendered with the same settings is kept, so changing one
       shot re-renders only that one. Writes <project>/shots/sheet.jpg (first,
       middle and last frame of each shot): look at it before going on.
+      With "planet": {"start": S, "duration": 5} in trail.json, a spinning
+      tiny-planet view of that moment is put in front and the title sits on it.
 
   trail-video music "<prompt>" <out.wav> [seconds]
       A draft music bed from local MusicGen, looped to length. DRAFT ONLY: the
@@ -39,8 +43,10 @@ cat > /usr/local/bin/trail-video <<'PY'
   trail-video project trail.json <project dir> --logo L.png --endcard E.png
                       [--music bed.wav]
       Record the voice lines (Kokoro) and write the HyperFrames project:
-      index.html, compositions/ov.html, assets. Then check, snapshot, render
-      and video-finish as the sedona-trail-videos skill says.
+      index.html, compositions/ov.html, assets. "size" in trail.json picks
+      the layout: 1920x1080 (widescreen) or 1080x1920 (Reel, everything kept
+      inside Instagram's safe area, end card inset). Then check, snapshot,
+      render and video-finish as the sedona-trail-videos skill says.
 """
 import glob, json, os, shutil, subprocess, sys, tempfile
 
@@ -83,6 +89,16 @@ EXAMPLE = {
     ],
 }
 
+# The Reel of the same trail: other angles, and a tiny planet under the title.
+EXAMPLE_REEL = dict(EXAMPLE, **{
+    "size": "1080x1920",
+    "planet": {"start": 18.0, "duration": 5.0},
+    "tip": ["Best light", "Late afternoon, when the red rock glows"],
+    "cta": ["Free trail guide", "Map, 3D flyover<br>&amp; offline maps<br>SedonaPassport.com"],
+    "on": {"stats": [2, 3], "features": [5, 5], "tip": [6, 6], "cta": [7, 7]},
+    "shots": json.loads('[{"start": 23.5, "duration": 6.0, "keys": [{"t": 0, "yaw": 180, "pitch": -8, "fov": 62}, {"t": 6, "yaw": 165, "pitch": 0, "fov": 62}]}, {"start": 33.5, "duration": 6.0, "keys": [{"t": 0, "yaw": 62, "pitch": 6, "fov": 62}, {"t": 6, "yaw": 93, "pitch": 14, "fov": 54}]}, {"start": 63.5, "duration": 6.0, "keys": [{"t": 0, "yaw": 180, "pitch": -88, "fov": 64}, {"t": 6, "yaw": 215, "pitch": -84, "fov": 64}]}, {"start": 54.0, "duration": 6.0, "keys": [{"t": 0, "yaw": -102, "pitch": 6, "fov": 62}, {"t": 6, "yaw": -82, "pitch": 8, "fov": 58}]}, {"start": 70.0, "duration": 6.0, "keys": [{"t": 0, "yaw": 180, "pitch": -32, "fov": 64}, {"t": 6, "yaw": 198, "pitch": 6, "fov": 62}]}, {"start": 88.0, "duration": 6.0, "keys": [{"t": 0, "yaw": -110, "pitch": -14, "fov": 64}, {"t": 6, "yaw": -62, "pitch": -14, "fov": 64}]}, {"start": 100.0, "duration": 6.5, "keys": [{"t": 0, "yaw": 96, "pitch": -12, "fov": 60}, {"t": 6.5, "yaw": 86, "pitch": -4, "fov": 66}]}]'),
+})
+
 
 def die(msg):
     sys.exit("trail-video: " + msg)
@@ -118,6 +134,8 @@ def load(path):
 def starts(cfg):
     """Where each shot starts in the joined video, plus the total length."""
     out, t = [], 0.0
+    if cfg.get("planet"):
+        t = float(cfg["planet"].get("duration", 5.0)) - FADE
     for s in cfg["shots"]:
         out.append(t)
         t += s["duration"] - FADE
@@ -145,16 +163,41 @@ def cmd_shots(cfg_path, src, proj):
                  "--start", str(s["start"]), "--duration", str(s["duration"]), "--crf", "15"])
             open(sfile, "w").write(stamp)
         files.append(out)
+    st, total = starts(cfg)
+    offs = list(st)
+    if cfg.get("planet"):
+        # Tiny planet: look straight down with a very wide stereographic lens,
+        # spin it, and cut the frame out of a square big enough that the
+        # turning corners never show. Plain ffmpeg; half-size input is plenty.
+        W, H = [int(x) for x in size.split("x")]
+        pl = cfg["planet"]
+        pd = float(pl.get("duration", 5.0))
+        down = 120 if H > W else 0  # sit the planet below the title on a Reel
+        S = 2 * int(((W / 2) ** 2 + (H / 2 + down) ** 2) ** 0.5 + 1) + 4
+        out = os.path.join(sdir, "planet.mp4")
+        stamp = json.dumps([src, size, pl], sort_keys=True)
+        sfile = out + ".json"
+        if os.path.exists(out) and os.path.exists(sfile) and open(sfile).read() == stamp:
+            print("planet: kept")
+        else:
+            print("planet: rendering %.1fs from %.1fs ..." % (pd, float(pl["start"])), flush=True)
+            run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(pl["start"]), "-t", str(pd), "-i", src, "-vf",
+                 "scale=3840:1920,v360=e:sg:pitch=-90:d_fov=%s:w=%d:h=%d,rotate=angle=%s*t:fillcolor=black,"
+                 "crop=%d:%d:%d:%d,fps=30" % (pl.get("fov", 324), S, S, pl.get("spin", 0.10),
+                                              W, H, (S - W) // 2, (S - H) // 2 - down),
+                 "-an", "-c:v", "libx264", "-crf", "14", "-pix_fmt", "yuv420p", out])
+            open(sfile, "w").write(stamp)
+        files.insert(0, out)
+        offs.insert(0, 0.0)
     # Join with crossfades. fps=30 and settb make xfade accept the 29.97 shots.
     cmd = ["ffmpeg", "-loglevel", "error", "-y"]
     for f in files:
         cmd += ["-i", f]
     parts = ["[%d:v]fps=30,settb=AVTB[v%d]" % (i, i) for i in range(len(files))]
-    st, total = starts(cfg)
     last = "v0"
     for i in range(1, len(files)):
         nxt = "x%d" % i
-        parts.append("[%s][v%d]xfade=transition=fade:duration=%s:offset=%.3f[%s]" % (last, i, FADE, st[i], nxt))
+        parts.append("[%s][v%d]xfade=transition=fade:duration=%s:offset=%.3f[%s]" % (last, i, FADE, offs[i], nxt))
         last = nxt
     parts.append("[%s]eq=saturation=1.06:contrast=1.03[out]" % last)
     base = os.path.join(proj, "assets", "base.mp4")
@@ -162,11 +205,11 @@ def cmd_shots(cfg_path, src, proj):
                "-crf", "14", "-preset", "medium", "-pix_fmt", "yuv420p", "-g", "30", base])
     # Review sheet: first, middle, last frame of every shot.
     rows = []
-    for i, f in enumerate(files, 1):
+    for i, f in enumerate(files, 0 if cfg.get("planet") else 1):
         row = os.path.join(sdir, "%02d.jpg" % i)
         n = max(int(duration(f) * 29.97) - 2, 2)
         run(["ffmpeg", "-loglevel", "error", "-y", "-i", f, "-vf",
-             "select='eq(n,0)+eq(n,%d)+eq(n,%d)',scale=640:-1,tile=3x1" % (n // 2, n),
+             "select='eq(n,0)+eq(n,%d)+eq(n,%d)',scale=-2:360,tile=3x1" % (n // 2, n),
              "-vsync", "0", "-frames:v", "1", "-q:v", "4", row])
         rows.append(row)
     cmd = ["ffmpeg", "-loglevel", "error", "-y"]
@@ -178,7 +221,8 @@ def cmd_shots(cfg_path, src, proj):
     else:
         shutil.copy(rows[0], sheet)
     print("joined: %s  (%.1f s)" % (base, duration(base)))
-    print("shot starts in the joined video: " + ", ".join("%.1f" % x for x in st))
+    print("shot starts in the joined video: " + ", ".join("%.1f" % x for x in st)
+          + ("  (the planet is 0.0, top row of the sheet)" if cfg.get("planet") else ""))
     print("LOOK AT " + sheet + " before going on.")
 
 
@@ -229,14 +273,40 @@ CSS = '''
 #end img{position:absolute;inset:0;width:100%;height:100%}
 '''
 
+# The Reel. Instagram's feed and profile grid crop a Reel to its middle (about
+# 285 px lost top and bottom) and its caption and buttons cover the bottom
+# 420 px and the lower right edge, so the logo and every word stay between
+# 300 px and 1330 px from the top and inside 60 px to 920 px across.
+CSS_V = '''
+@font-face{font-family:"Rustic Delight";src:url("assets/fonts/RusticDelight.ttf") format("truetype");font-weight:400;font-style:normal}
+#root{position:absolute;inset:0;overflow:hidden;font-family:"Montserrat",sans-serif;color:#fff}
+#shade{position:absolute;left:0;right:0;top:820px;bottom:0;background:linear-gradient(to bottom,rgba(10,5,2,0),rgba(10,5,2,.62) 22%,rgba(10,5,2,.62));opacity:0}
+#title{position:absolute;left:0;right:0;top:425px;text-align:center;opacity:0}
+#t-k{font-size:32px;font-weight:800;letter-spacing:.3em;color:#fff;text-transform:uppercase;text-shadow:0 2px 14px rgba(0,30,80,.6)}
+#t-h{margin-top:4px;font-family:"Rustic Delight",serif;font-size:128px;line-height:1;text-shadow:0 6px 34px rgba(0,30,80,.55)}
+#t-s{margin:24px auto 0;width:820px;font-size:34px;font-weight:700;line-height:1.3;text-wrap:balance;text-shadow:0 2px 16px rgba(0,30,80,.7)}
+.row{position:absolute;left:60px;width:860px;display:flex;flex-wrap:wrap;gap:18px}
+#stats{top:935px}#features{top:1070px}
+.chip{padding:16px 28px 18px;border-radius:22px;background:rgba(24,12,6,.84);box-shadow:0 14px 40px rgba(0,0,0,.45),inset 0 0 0 2px rgba(255,180,130,.35);opacity:0}
+.chip .k{font-size:28px;font-weight:800;letter-spacing:.2em;color:#ffb37a;text-transform:uppercase}
+.chip .v{margin-top:4px;font-size:56px;font-weight:800;line-height:1.05}
+.line{position:absolute;left:60px;width:860px;top:1030px;opacity:0}
+.line .k{font-size:32px;font-weight:800;letter-spacing:.26em;color:#ffb37a;text-transform:uppercase;text-shadow:0 2px 14px rgba(0,0,0,.7)}
+.line .v{margin-top:10px;font-size:66px;font-weight:800;line-height:1.1;text-shadow:0 4px 26px rgba(0,0,0,.75)}
+#wm{position:absolute;right:56px;top:300px;width:150px;height:150px;opacity:0;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))}
+#end{position:absolute;inset:0;opacity:0;background:#f1dfbd}
+#end img{position:absolute;inset:0;width:100%;height:100%}
+'''
+
 
 def cmd_project(cfg_path, proj, logo, endcard, music):
     cfg = load(cfg_path)
     proj = os.path.abspath(proj)  # the voice step runs inside the project folder
     size = cfg.get("size", "1920x1080")
-    if size != "1920x1080":
-        die("the overlay layout is built for 1920x1080 only so far; a 9:16 layout has not been made yet")
-    W, H = 1920, 1080
+    if size not in ("1920x1080", "1080x1920"):
+        die('"size" must be 1920x1080 (widescreen) or 1080x1920 (Reel)')
+    W, H = [int(x) for x in size.split("x")]
+    tall = H > W
     base = os.path.join(proj, "assets", "base.mp4")
     if not os.path.exists(base):
         die("run 'trail-video shots' first: %s is missing" % base)
@@ -257,9 +327,19 @@ def cmd_project(cfg_path, proj, logo, endcard, music):
         run(["curl", "-fsSL", "-o", font, "https://www.sedonapassport.com/fonts/RusticDelight.ttf"])
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", logo, "-vf", "scale=420:-1",
          os.path.join(proj, "assets/img/wm.png")])
-    run(["ffmpeg", "-loglevel", "error", "-y", "-i", endcard, "-vf",
-         "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d" % (W, H, W, H), "-q:v", "2",
-         os.path.join(proj, "assets/img/end.jpg")])
+    if tall:
+        # Inset over a blurred copy of itself, so the card's sign, QR code and
+        # offer stay clear of the feed crop and the caption.
+        run(["ffmpeg", "-loglevel", "error", "-y", "-i", endcard, "-filter_complex",
+             "[0]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+             "gblur=sigma=28,eq=brightness=-0.06[bg];"
+             "[b]scale=842:1498:force_original_aspect_ratio=decrease,pad=iw+12:ih+12:6:6:color=0xf4e6c8[c];"
+             "[bg][c]overlay=(W-w)/2:150", "-frames:v", "1", "-q:v", "2",
+             os.path.join(proj, "assets/img/end.jpg")])
+    else:
+        run(["ffmpeg", "-loglevel", "error", "-y", "-i", endcard, "-vf",
+             "scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d" % (W, H, W, H), "-q:v", "2",
+             os.path.join(proj, "assets/img/end.jpg")])
 
     st, base_len = starts(cfg)
     base_len = min(base_len, duration(base))
@@ -267,13 +347,19 @@ def cmd_project(cfg_path, proj, logo, endcard, music):
     total = round(end_at + float(cfg.get("end_seconds", 5.0)), 2)
     st.append(base_len)
 
+    planet = bool(cfg.get("planet"))
+    on = dict(cfg.get("on", {}))
+    on.setdefault("title", [1, 1])
+
     def span(name):
-        a, b = cfg["on"][name]
+        if name == "title" and planet:  # the title sits on the planet
+            return 0.6, st[0] - 0.3
+        a, b = on[name]
         return st[a - 1] + (0.8 if a == 1 else 0.6), st[b] - 0.5 - (0.3 if b == len(cfg["shots"]) else 0)
 
     vo, audio = {}, []
     for n, (name, text) in enumerate(cfg.get("vo", {}).items(), 1):
-        if not text or name not in cfg["on"]:
+        if not text or name not in on:
             continue
         wav = os.path.join(proj, "assets/vo/%s.wav" % name)
         run(cli + ["tts", text, "-o", wav, "-v", cfg.get("voice", "af_heart")], cwd=proj)
@@ -303,10 +389,10 @@ def cmd_project(cfg_path, proj, logo, endcard, music):
           'const shade=(a,b)=>{tl.to("#shade",{opacity:1,duration:.5},a-.3);tl.to("#shade",{opacity:0,duration:.35},b);};',
           'tl.fromTo("#wm",{opacity:0},{opacity:.92,duration:.6},0.3);out("#wm",%.2f);' % (end_at - 0.1)]
     a, b = span("title")
-    js.append('shade(%.2f,%.2f);inn("#title",%.2f);out("#title",%.2f);' % (a, b, a, b))
+    js.append('%sinn("#title",%.2f);out("#title",%.2f);' % ("" if tall else "shade(%.2f,%.2f);" % (a, b), a, b))
     for name, prefix in (("stats", "c"), ("features", "f")):
         items = cfg.get(name) or []
-        if not items or name not in cfg["on"]:
+        if not items or name not in on:
             continue
         a, b = span(name)
         body.append('<div class="row" id="%s">%s</div>' % (name, chips(prefix, items)))
@@ -316,7 +402,7 @@ def cmd_project(cfg_path, proj, logo, endcard, music):
             js.append('inn("#%s%d",%.2f);' % (prefix, i + 1, a + 0.4 + i * gap))
         js.append('out("#%s",%.2f);' % (name, b))
     for name in ("tip", "cta"):
-        if not cfg.get(name) or name not in cfg["on"]:
+        if not cfg.get(name) or name not in on:
             continue
         a, b = span(name)
         body.append('<div class="line" id="%s"><div class="k">%s</div><div class="v">%s</div></div>'
@@ -329,7 +415,7 @@ def cmd_project(cfg_path, proj, logo, endcard, music):
     js.append('window.__timelines["ov"]=tl;')
     open(os.path.join(proj, "compositions/ov.html"), "w").write(
         '<template>\n<style>%s</style>\n<div id="root" data-composition-id="ov" data-width="%d" data-height="%d">\n%s\n</div>\n'
-        '<script>(function(){\n%s\n})();</script>\n</template>\n' % (CSS, W, H, "\n".join(body), "\n".join(js)))
+        '<script>(function(){\n%s\n})();</script>\n</template>\n' % (CSS_V if tall else CSS, W, H, "\n".join(body), "\n".join(js)))
     open(os.path.join(proj, "index.html"), "w").write('''<!doctype html>
 <html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=%(W)d, height=%(H)d" /><title>%(title)s</title>
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
@@ -361,7 +447,7 @@ def main():
         return None
 
     if a[0] == "example":
-        print(json.dumps(EXAMPLE, indent=1, ensure_ascii=False))
+        print(json.dumps(EXAMPLE_REEL if a[1:] == ["reel"] else EXAMPLE, indent=1, ensure_ascii=False))
     elif a[0] == "shots" and len(a) == 4:
         cmd_shots(a[1], a[2], a[3])
     elif a[0] == "music" and len(a) in (3, 4):
@@ -393,8 +479,28 @@ description: Make a SedonaPassport trail video from Adam's Antigravity A1 360 dr
 Adam flies an Antigravity A1 (a 360 drone) over a Sedona trail. You turn one
 flight into a finished trail video for SedonaPassport.com: flat camera moves
 cut from the 360 footage, the trail's name and stats, his watermark, a voice
-line or two, music, and his end card. The first one, Chimney Rock
-(2026-12-31, 1920x1080, 49 s), he called "absolutely perfect". Match it.
+line or two, music, and his end card.
+
+**Every trail gets two videos from two templates, and every trail's videos
+must look the same in style:**
+
+1. **Widescreen**, 1920x1080, about 49 s. Chimney Rock (2026-12-31) was the
+   first; Adam called it "absolutely perfect".
+2. **Instagram Reel**, 1080x1920, about 49 s: a spinning tiny planet under
+   the title, different angles from the widescreen cut, everything inside
+   Instagram's safe area. Adam: "This is a good template."
+
+Both are built by `trail-video` from a `trail.json`. The layout, fonts,
+colours, sizes, positions and timing are fixed in the tool. **You choose only
+the shots and the words.** Do not restyle, move or resize anything unless
+Adam asks. Before you start, look at the reference pictures in
+`~/.claude/skills/sedona-trail-videos/reference/`: `look-widescreen.jpg` and
+`look-reel.jpg` (frames of the approved Chimney Rock videos) and
+`reel-safe-area.jpg` (what Instagram crops and covers). Your frames should
+look like those with a different trail in them.
+
+Do the widescreen video first, send it, and wait for Adam's OK before the
+Reel.
 
 Work in the session's scratchpad. Follow the steps in order; each one says
 what to look at before moving on.
@@ -408,8 +514,7 @@ Everything arrives in one Dropbox folder:
 - `<name>NN.gpx`: the flight's GPS track (see Limits).
 - `logo-new3000.png`: the Sedona Passport badge, the watermark for every video.
 - `freepassport01_1920x1080.png` (2048x1152): the widescreen end card.
-  A 9:16 end card is a separate file; ask for it if a Reel is wanted and none
-  is there.
+- `freepassport01_9x16.jpg` (1152x2048): the Reel end card.
 
 List the folder with the Dropbox connector (`list_folder`, `recursive:false`),
 then `download_link` and `curl -o` each file you need. A 2.3 GB clip took 27 s.
@@ -521,55 +626,108 @@ Read its QC sheet. Expect about -14 LUFS, no black, silent or frozen sections.
 
 ## 9. Deliver
 
-Name: `<Trail> - Trail Review - 16x9 v1.mp4` (`9x16` for a Reel; raise the
-version for each revision). Send it with SendUserFile. **Uploading to Dropbox
+Name: `<Trail> - Trail Review - 16x9 v1.mp4` and
+`<Trail> - Trail Review - 9x16 Reels v1.mp4` (raise the version for each
+revision). Send it with SendUserFile. **Uploading to Dropbox
 from a cloud session does not work** (the connector's `put_file` refuses:
 "request must declare file upload capability", tried 2026-12-31), so Adam
 saves it from the chat. Tell him, in plain words: what is in the cut shot by
 shot, that the voice is a computer voice and the music a draft, that loudness
 is measured but you cannot listen, and anything you assumed.
 
+## 10. The Reel
+
+After Adam's OK on the widescreen video. Same clip, same facts, same words,
+same voice lines and music; new shots and the vertical template.
+
+```bash
+trail-video example reel > reel.json
+```
+
+That prints the Chimney Rock Reel. Copy your trail's words into it (`title`,
+`sub`, `stats`, `features`, `tip`, `cta`, `vo`) and choose:
+
+- **`planet`: `{"start": S, "duration": 5}`.** A moment where the drone is
+  high and the landmark is clear of the frame edge in the straight-down look.
+  The planet opens the Reel and the title sits on the blue sky above it. Adam:
+  "I love how it starts with the globe. It allows the text to really stand
+  out with the blue sky."
+- **Seven shots that are not the widescreen ones** (Adam asked for other
+  angles). The frame is narrow, so use fov 50-66 and 6 s shots. What worked:
+  looking backward while flying forward (yaw 180, pitch about -8); a push in
+  on the landmark from below; straight down with a slow turn (pitch -88, yaw
+  moving 35 degrees); the landmark with the mountain behind; a tilt up from
+  the slope to far cliffs; a ledge or trail detail; a calm closing view over
+  the town.
+- **`on`**: which shots carry the stats, features, tip and website line. The
+  title needs no entry; it is on the planet. Words sit in the lower middle of
+  the frame, so put the landmark in the upper half of those shots.
+
+Then the same steps, with the Reel end card:
+
+```bash
+trail-video shots reel.json clip.mp4 reel
+trail-video project reel.json reel --logo logo-new3000.png --endcard freepassport01_9x16.jpg --music bed.wav
+```
+
+Look at `reel/shots/sheet.jpg` (the planet is the top row), then check,
+snapshot, read the contact sheet against `look-reel.jpg`, render, and
+`video-finish renders/raw.mp4 "<Trail> - Trail Review - 9x16 Reels v1.mp4"`.
+
 ## The house look
 
-Set by `trail-video project`; change it only when Adam asks.
+Fixed in `trail-video project`. Listed here so you can check your frames
+against it, not so you can rebuild it.
 
-- Text bottom left, 110 px in: orange small-caps kicker, white headline.
-  Title in Rustic Delight (the site's headline font), the rest Montserrat.
-- Stats as dark rounded chips with an orange label, appearing one by one in
-  time with the voice.
-- A soft dark gradient behind text only while text is up.
-- Badge watermark bottom right, 170 px, from start until the end card.
-- 0.5 s crossfades between shots; colour lifted slightly (saturation 1.06).
+Both templates:
+
+- Title in Rustic Delight (the site's headline font); everything else
+  Montserrat, weight 800.
+- Small labels: orange `#ffb37a`, capitals, wide letter spacing. Main words
+  white.
+- Stats and features as dark rounded chips (`rgba(24,12,6,.84)`, 22 px
+  corners, thin warm outline), appearing one by one in time with the voice.
+- A soft dark gradient behind words only while words are up.
+- The badge watermark from the start until the end card.
+- 0.5 s crossfades between shots; colour lifted slightly (saturation 1.06,
+  contrast 1.03). No other grading, no filters, no extra effects.
+- Order of words: title, stats, features, tip, website line, end card.
 - His end card for the last 5 s with a slow settle.
+- Voice: Kokoro `af_heart`. Music bed at 22% under the voice.
+
+Widescreen (1920x1080):
+
+- Words bottom left, 110 px in. Title 170 px, lines 72 px, chip values 50 px.
+- Chips in one row, 120 px from the bottom.
+- Watermark bottom right, 170 px wide, 70 px from the edges.
+- End card fills the frame.
+
+Reel (1080x1920):
+
+- **Instagram safe area. Adam: "I want to make sure our logo and text don't
+  get cut off."** The feed and profile grid crop a Reel to its middle, losing
+  about 285 px top and bottom. The caption and buttons cover the bottom
+  420 px and the lower right edge. So the logo and every word sit between
+  300 px and 1330 px from the top, and words run from 60 px to 920 px across.
+- Watermark top right, 150 px wide, 300 px from the top.
+- Title centred at 425 px, 128 px tall, white on the planet's blue sky; the
+  sub-line under it.
+- Chips wrap onto two rows from 935 px; text lines at 1030 px, 66 px tall.
+- End card inset at 78% over a blurred copy of itself, so its sign, "Create
+  your free account", QR code and offer stay in view. The website line at
+  its very bottom is under the caption; that is accepted, because the
+  website is on screen in the shot before.
 
 ## Limits and open ends
 
-- **`trail-video project` builds 1920x1080 only.** A 9:16 Reel was made by
-  hand for Chimney Rock (2026-12-31) and its files are in the claude-tools
-  repo under `reference/sedona-trail-videos/`, and installed beside this
-  skill in `~/.claude/skills/sedona-trail-videos/reference/`:
-  `chimney-rock-reel.trail.json` (the shots), `reel-overlay.html` and
-  `reel-index.html` (the vertical layout). To make a Reel: set
-  `"size": "1080x1920"` in trail.json, use fov 50-66 (the frame is narrow),
-  run `trail-video shots`, then copy and edit those two HTML files into the
-  project. **Instagram safe area (Adam asked that the logo and text never
-  get cut off):** the feed and profile grid crop a Reel to its middle, losing
-  about the top and bottom 285 px, and the caption and buttons cover the
-  bottom 420 px and the lower right edge. So keep the logo and all words
-  between 300 px and 1330 px from the top and inside 60 px to 920 px across:
-  watermark top right at 300 px, title centred at 425 px, sub-line at 620 px,
-  chips wrapping from 935 px, text lines at 1030 px, 860 px wide. End card:
-  `freepassport01_9x16.jpg` in the Dropbox folder, shown inset over a blurred
-  copy of itself so its sign, QR code and offer stay in view:
-  `ffmpeg -i card.jpg -filter_complex "[0]split[a][b];[a]scale=1080:1920,gblur=sigma=28,eq=brightness=-0.06[bg];[b]scale=842:1498,pad=854:1510:6:6:color=0xf4e6c8[c];[bg][c]overlay=113:150" end.jpg`
-  Moving this layout into `trail-video project` is the next improvement.
-- **For the Reel Adam asked for different angles from the widescreen cut**
-  and the "tiny planet" look. A spinning planet opening, 5 s:
-  `ffmpeg -ss 18 -t 5 -i clip.mp4 -vf "scale=3840:1920,v360=e:sg:pitch=-90:d_fov=324:w=2420:h=2420,rotate=angle=0.10*t:fillcolor=black,crop=1080:1920:670:130,fps=30" -an -c:v libx264 -crf 14 -pix_fmt yuv420p planet.mp4`
-  (the 2420 square is what keeps the rotated corners out of frame), then
-  crossfade it in front of `base.mp4` with xfade. Other angles that worked:
-  looking backward while flying forward (yaw 180), and straight down with a
-  slow turn.
+- **The safe-area numbers are from published Instagram guides**, not
+  measured in the app. If Adam says something is cut off on his phone, move
+  it further toward the middle and update the tool.
+- **A planet in the widescreen video** works in the tool (`planet` in
+  trail.json) but has not been looked at; the approved widescreen template
+  has none.
+- The Reel reuses the widescreen voice lines. A line can run slightly past
+  its shot (the tool warns); under about half a second is fine.
 - **The GPX track is unused.** For Chimney Rock it covered a 3-minute flight
   and the exported clip was 1 min 47 s, so the two could not be lined up. If
   a clip is exported untrimmed, the track could draw a route map.
@@ -582,8 +740,7 @@ Set by `trail-video project`; change it only when Adam asks.
 
 Start a new session for each video; a long session costs far more per step.
 MD
-# The Reel template (shot list and vertical layout) sits beside the skill, so a
-# session reads it without cloning this repo.
+# Reference pictures of the approved look sit beside the skill.
 ref="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/reference/sedona-trail-videos"
 if [ -d "$ref" ]; then
   mkdir -p "$SKILLS/sedona-trail-videos/reference"

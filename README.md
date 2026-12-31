@@ -164,11 +164,13 @@ HyperFrames. About 3 seconds at session start. Start a session with
 
 ### sedona-trail-videos
 
-The recipe for SedonaPassport trail videos made from Antigravity A1 360 drone
-footage: a `sedona-trail-videos` skill with the steps, the house look and the
-limits, and `trail-video`, which renders the camera moves one at a time, makes
-a draft music bed and writes the HyperFrames project (title, trail stats,
-watermark, voice, end card). Adds nothing to startup time.
+The two templates for Adam's SedonaPassport trail videos from 360 drone
+footage, so every trail's videos look the same: widescreen (1920x1080) and
+Instagram Reel (1080x1920, tiny-planet opening, Instagram safe area). A
+`sedona-trail-videos` skill with the steps and the fixed house look,
+reference pictures of the approved videos, and `trail-video`, which renders
+the camera moves and builds either layout from one `trail.json`.
+`prompts/sedona-trail-video.md` is the message that starts a new one.
 
 ### video-watch
 
