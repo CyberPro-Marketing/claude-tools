@@ -6,6 +6,9 @@ Paste this, with the trail name and the two file names changed.
 Make the Sedona Trail Videos for Bell Rock: the widescreen video first, then
 the Instagram Reel.
 
+0. First check your setup: run "command -v trail-video" and confirm you have
+   the sedona-trail-videos skill and Dropbox tools. If any is missing, tell
+   me which and stop. Do not build the video another way.
 1. Load the sedona-trail-videos skill and follow it step by step. It holds
    the whole method. Both videos are built from templates by the trail-video
    command; the style is fixed there. You choose the shots and the words,
