@@ -53,7 +53,7 @@ import glob, json, os, shutil, subprocess, sys, tempfile
 FADE = 0.5
 EXAMPLE = {
     "size": "1920x1080",
-    "kicker": "Sedona trail review",
+    "kicker": "Sedona trail guide",
     "title": "Chimney Rock",
     "sub": "Thunder Mountain Trail & Chimney Rock Pass Loop · West Sedona",
     "stats": [["Distance", "1.8 mi"], ["Climb", "+360 ft"], ["Time", "~53 min"],
@@ -471,7 +471,7 @@ mkdir -p "$SKILLS/sedona-trail-videos"
 cat > "$SKILLS/sedona-trail-videos/SKILL.md" <<'MD'
 ---
 name: sedona-trail-videos
-description: Make a SedonaPassport trail video from Adam's Antigravity A1 360 drone footage - the "Sedona Trail Videos". Use when Adam says a new drone clip or trail video is in Dropbox, asks for a trail review or trail video, names a Sedona trail to make a video of, or asks for the Reel version of one. Holds where the files are, the exact steps, the house look and the known limits.
+description: Make a SedonaPassport trail video from Adam's Antigravity A1 360 drone footage - the "Sedona Trail Videos". Use when Adam says a new drone clip or trail video is in Dropbox, asks for a trail guide, trail review or trail video, names a Sedona trail to make a video of, or asks for the Reel version of one. Holds where the files are, the exact steps, the house look and the known limits.
 ---
 
 # Sedona Trail Videos
@@ -591,9 +591,10 @@ one sits over. Voice lines: plain sentences, numbers spelled out ("one point
 eight miles"), "Sedona Passport dot com". Keep each line shorter than its
 shots; the tool warns when one is not.
 
-If Adam sent his own notes or a voice memo, build the lines from his words
-and call the kicker "Sedona trail review". With listing facts only, it is a
-trail guide, not a review: say so when you deliver.
+If Adam sent his own notes or a voice memo, build the lines from his words.
+Every one of these videos is a trail guide, never a review (Adam,
+2026-12-31): the kicker is always "Sedona trail guide". The reference pictures
+still show the old "Sedona trail review" label: match their look, not that word.
 
 ## 7. Music
 
@@ -619,15 +620,15 @@ end card whole. Then `hyperframes render -o renders/raw.mp4 --skill=hyperframes 
 (about 5 minutes) and
 
 ```bash
-video-finish renders/raw.mp4 "<Trail> - Trail Review - 16x9 v1.mp4"
+video-finish renders/raw.mp4 "<Trail> - Trail Guide - 16x9 v1.mp4"
 ```
 
 Read its QC sheet. Expect about -14 LUFS, no black, silent or frozen sections.
 
 ## 9. Deliver
 
-Name: `<Trail> - Trail Review - 16x9 v1.mp4` and
-`<Trail> - Trail Review - 9x16 Reels v1.mp4` (raise the version for each
+Name: `<Trail> - Trail Guide - 16x9 v1.mp4` and
+`<Trail> - Trail Guide - 9x16 Reels v1.mp4` (raise the version for each
 revision). Send it with SendUserFile. **Uploading to Dropbox
 from a cloud session does not work** (the connector's `put_file` refuses:
 "request must declare file upload capability", tried 2026-12-31), so Adam
@@ -672,7 +673,7 @@ trail-video project reel.json reel --logo logo-new3000.png --endcard freepasspor
 
 Look at `reel/shots/sheet.jpg` (the planet is the top row), then check,
 snapshot, read the contact sheet against `look-reel.jpg`, render, and
-`video-finish renders/raw.mp4 "<Trail> - Trail Review - 9x16 Reels v1.mp4"`.
+`video-finish renders/raw.mp4 "<Trail> - Trail Guide - 9x16 Reels v1.mp4"`.
 
 ## The house look
 
