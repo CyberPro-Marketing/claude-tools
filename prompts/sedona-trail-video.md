@@ -42,7 +42,7 @@ Rules:
   them with the reference pictures, before you send me anything. Fix a shot
   where the landmark is cut off or sits under the words.
 - Use only facts from the site or from me. No invented opinions or tips.
-- Name the files "Bell Rock - Trail Review - 16x9 v1.mp4" and
-  "Bell Rock - Trail Review - 9x16 Reels v1.mp4" and send them in the chat.
+- Name the files "Bell Rock - Trail Guide - 16x9 v1.mp4" and
+  "Bell Rock - Trail Guide - 9x16 Reels v1.mp4" and send them in the chat.
 - When you deliver, tell me what is in each shot and anything you assumed.
 ```
