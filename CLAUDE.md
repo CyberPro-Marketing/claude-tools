@@ -380,8 +380,10 @@ passed and its frames matched the delivered video.
 - **Tiny-planet views work with plain ffmpeg**:
   `v360=e:sg:pitch=-90:d_fov=290` on a frame gave a correct little planet.
   Not in `trail-video` yet.
-- Only the 16:9 layout is in `trail-video project`. The 9:16 Reel layout is
-  not built into it yet.
+- Only the 16:9 layout is in `trail-video project`. The Chimney Rock Reel
+  (9:16, tiny-planet opening, seven different angles) was built by hand; its
+  shot list and vertical layout are in `reference/sedona-trail-videos/` and
+  the skill says how to reuse them.
 
 **Looked at and left out:** Browser Use's
 [video-use](https://github.com/browser-use/video-use) (MIT; a good

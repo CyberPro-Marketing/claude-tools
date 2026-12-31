@@ -544,11 +544,24 @@ Set by `trail-video project`; change it only when Adam asks.
 
 ## Limits and open ends
 
-- **Only 1920x1080 is built.** A 9:16 Reel needs shots rendered at 1080x1920
-  (`"size"` in trail.json works for `shots`) and a vertical overlay layout
-  that `trail-video project` does not have yet: text and chips between 170 px
-  and 1330 px from the top, chips stacked not in a row, the 9:16 end card.
-  When you build it, add it to this tool in the claude-tools repo.
+- **`trail-video project` builds 1920x1080 only.** A 9:16 Reel was made by
+  hand for Chimney Rock (2026-12-31) and its files are in the claude-tools
+  repo under `reference/sedona-trail-videos/` (clone the repo to read them):
+  `chimney-rock-reel.trail.json` (the shots), `reel-overlay.html` and
+  `reel-index.html` (the vertical layout). To make a Reel: set
+  `"size": "1080x1920"` in trail.json, use fov 50-66 (the frame is narrow),
+  run `trail-video shots`, then copy and edit those two HTML files into the
+  project. Vertical layout: watermark top right at 186 px, title centred at
+  350 px, chips wrapping from 935 px, text lines at 1030 px, everything above
+  1330 px. End card: `freepassport01_9x16.jpg` in the Dropbox folder.
+  Moving this layout into `trail-video project` is the next improvement.
+- **For the Reel Adam asked for different angles from the widescreen cut**
+  and the "tiny planet" look. A spinning planet opening, 5 s:
+  `ffmpeg -ss 18 -t 5 -i clip.mp4 -vf "scale=3840:1920,v360=e:sg:pitch=-90:d_fov=324:w=2420:h=2420,rotate=angle=0.10*t:fillcolor=black,crop=1080:1920:670:130,fps=30" -an -c:v libx264 -crf 14 -pix_fmt yuv420p planet.mp4`
+  (the 2420 square is what keeps the rotated corners out of frame), then
+  crossfade it in front of `base.mp4` with xfade. Other angles that worked:
+  looking backward while flying forward (yaw 180), and straight down with a
+  slow turn.
 - **The GPX track is unused.** For Chimney Rock it covered a 3-minute flight
   and the exported clip was 1 min 47 s, so the two could not be lined up. If
   a clip is exported untrimmed, the track could draw a route map.

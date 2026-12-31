@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8" /><meta name="viewport" content="width=1080, height=1920" /><title>Chimney Rock reel</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>*{margin:0;padding:0;box-sizing:border-box}html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}#root{position:relative;width:1080px;height:1920px;overflow:hidden}#base{position:absolute;inset:0;width:1080px;height:1920px}</style></head>
+<body><div id="root" data-composition-id="main" data-start="0" data-duration="48.5" data-width="1080" data-height="1920">
+<video id="base" class="clip" src="assets/full.mp4" muted playsinline data-start="0" data-duration="44" data-track-index="0"></video>
+<div id="ov" class="clip" data-composition-id="ov" data-composition-src="compositions/ov.html" data-start="0" data-duration="48.5" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="1920" style="position:absolute;inset:0;z-index:2"></div>
+<audio id="vo-title" class="clip" src="assets/vo/title.wav" data-start="1.0" data-duration="2.18" data-track-index="3" data-volume="1"></audio>
+<audio id="vo-stats" class="clip" src="assets/vo/stats.wav" data-start="10.8" data-duration="6.53" data-track-index="3" data-volume="1"></audio>
+<audio id="vo-features" class="clip" src="assets/vo/features.wav" data-start="27.0" data-duration="4.74" data-track-index="3" data-volume="1"></audio>
+<audio id="vo-tip" class="clip" src="assets/vo/tip.wav" data-start="32.8" data-duration="2.56" data-track-index="3" data-volume="1"></audio>
+<audio id="vo-cta" class="clip" src="assets/vo/cta.wav" data-start="38.4" data-duration="3.80" data-track-index="3" data-volume="1"></audio>
+<audio id="bed" class="clip" src="assets/bgm/bed.wav" data-start="0" data-duration="48.5" data-track-index="4" data-volume="0.22"></audio>
+</div>
+<script>window.__timelines["main"] = gsap.timeline({ paused: true });</script>
+</body></html>

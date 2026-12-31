@@ -1,0 +1,48 @@
+<template>
+<style>
+@font-face{font-family:"Rustic Delight";src:url("assets/fonts/RusticDelight.ttf") format("truetype");font-weight:400;font-style:normal}
+#root{position:absolute;inset:0;overflow:hidden;font-family:"Montserrat",sans-serif;color:#fff}
+#shade{position:absolute;left:0;right:0;top:820px;bottom:0;background:linear-gradient(to bottom,rgba(10,5,2,0),rgba(10,5,2,.62) 22%,rgba(10,5,2,.62));opacity:0}
+#title{position:absolute;left:0;right:0;top:350px;text-align:center;opacity:0}
+#t-k{font-size:32px;font-weight:800;letter-spacing:.3em;color:#fff;text-transform:uppercase;text-shadow:0 2px 14px rgba(0,30,80,.6)}
+#t-h{margin-top:4px;font-family:"Rustic Delight",serif;font-size:128px;line-height:1;text-shadow:0 6px 34px rgba(0,30,80,.55)}
+#t-s{position:absolute;left:0;right:0;top:545px;text-align:center;font-size:34px;font-weight:700;line-height:1.3;text-shadow:0 2px 16px rgba(0,30,80,.7);opacity:0}
+.row{position:absolute;left:60px;width:900px;display:flex;flex-wrap:wrap;gap:18px}
+#stats{top:935px}#feat{top:1070px}
+.chip{padding:16px 28px 18px;border-radius:22px;background:rgba(24,12,6,.84);box-shadow:0 14px 40px rgba(0,0,0,.45),inset 0 0 0 2px rgba(255,180,130,.35);opacity:0}
+.chip .k{font-size:28px;font-weight:800;letter-spacing:.2em;color:#ffb37a;text-transform:uppercase}
+.chip .v{margin-top:4px;font-size:56px;font-weight:800;line-height:1.05}
+.line{position:absolute;left:60px;width:940px;top:1030px;opacity:0}
+.line .k{font-size:32px;font-weight:800;letter-spacing:.26em;color:#ffb37a;text-transform:uppercase;text-shadow:0 2px 14px rgba(0,0,0,.7)}
+.line .v{margin-top:10px;font-size:66px;font-weight:800;line-height:1.1;text-shadow:0 4px 26px rgba(0,0,0,.75)}
+#wm{position:absolute;right:56px;top:186px;width:150px;height:150px;opacity:0;filter:drop-shadow(0 8px 18px rgba(0,0,0,.45))}
+#end{position:absolute;inset:0;opacity:0;background:#f1dfbd}
+#end img{position:absolute;inset:0;width:1080px;height:1920px}
+</style>
+<div id="root" data-composition-id="ov" data-width="1080" data-height="1920">
+<div id="shade" data-layout-ignore></div>
+<div id="title"><div id="t-k">Sedona trail review</div><div id="t-h">Chimney Rock</div></div>
+<div id="t-s">Thunder Mountain Trail &amp;<br>Chimney Rock Pass Loop · West Sedona</div>
+<div class="row" id="stats"><div class="chip" id="c1"><div class="k">Distance</div><div class="v">1.8 mi</div></div><div class="chip" id="c2"><div class="k">Climb</div><div class="v">+360 ft</div></div><div class="chip" id="c3"><div class="k">Time</div><div class="v">~53 min</div></div><div class="chip" id="c4"><div class="k">Difficulty</div><div class="v">Moderate</div></div><div class="chip" id="c5"><div class="k">Route</div><div class="v">Loop</div></div></div>
+<div class="row" id="feat"><div class="chip" id="f1"><div class="k">Family</div><div class="v">Kid friendly</div></div><div class="chip" id="f2"><div class="k">Dogs</div><div class="v">On leash</div></div><div class="chip" id="f3"><div class="k">Expect</div><div class="v">Big views</div></div></div>
+<div class="line" id="tip"><div class="k">Best light</div><div class="v">Late afternoon, when the red rock glows</div></div>
+<div class="line" id="cta"><div class="k">Free trail guide</div><div class="v">Map, 3D flyover<br>&amp; offline maps<br>SedonaPassport.com</div></div>
+<img id="wm" src="assets/img/wm.png" alt="Sedona Passport" data-layout-allow-overlap>
+<div id="end" data-layout-allow-occlusion><img src="assets/img/end.jpg" alt="Create your free account at SedonaPassport.com"></div>
+</div>
+<script>(function(){
+const tl=gsap.timeline({paused:true});
+const inn=(s,t)=>tl.fromTo(s,{opacity:0,y:40},{opacity:1,y:0,duration:.5,ease:"power3.out"},t);
+const out=(s,t)=>tl.to(s,{opacity:0,duration:.35,ease:"power1.in"},t);
+const shade=(a,b)=>{tl.to("#shade",{opacity:1,duration:.5},a-.3);tl.to("#shade",{opacity:0,duration:.35},b);};
+tl.fromTo("#wm",{opacity:0},{opacity:.95,duration:.6},0.3);out("#wm",43.4);
+inn("#title",0.6);inn("#t-s",1.2);out("#title",4.2);out("#t-s",4.2);
+shade(10.4,20.6);[0,1.7,3.6,7.0,8.0].forEach((d,i)=>inn("#c"+(i+1),10.8+d));out("#stats",20.6);
+shade(26.9,31.7);[0,0.9,1.8].forEach((d,i)=>inn("#f"+(i+1),27.3+d));out("#feat",31.7);
+shade(32.4,37.1);inn("#tip",32.5);out("#tip",37.1);
+shade(38.0,43.2);inn("#cta",38.0);out("#cta",43.2);
+tl.fromTo("#end",{opacity:0},{opacity:1,duration:.6,ease:"power2.out"},43.5);
+tl.fromTo("#end img",{scale:1.05},{scale:1,duration:5,ease:"power1.out"},43.5);
+window.__timelines["ov"]=tl;
+})();</script>
+</template>
