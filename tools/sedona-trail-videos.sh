@@ -551,9 +551,16 @@ Set by `trail-video project`; change it only when Adam asks.
   `reel-index.html` (the vertical layout). To make a Reel: set
   `"size": "1080x1920"` in trail.json, use fov 50-66 (the frame is narrow),
   run `trail-video shots`, then copy and edit those two HTML files into the
-  project. Vertical layout: watermark top right at 186 px, title centred at
-  350 px, chips wrapping from 935 px, text lines at 1030 px, everything above
-  1330 px. End card: `freepassport01_9x16.jpg` in the Dropbox folder.
+  project. **Instagram safe area (Adam asked that the logo and text never
+  get cut off):** the feed and profile grid crop a Reel to its middle, losing
+  about the top and bottom 285 px, and the caption and buttons cover the
+  bottom 420 px and the lower right edge. So keep the logo and all words
+  between 300 px and 1330 px from the top and inside 60 px to 920 px across:
+  watermark top right at 300 px, title centred at 425 px, sub-line at 620 px,
+  chips wrapping from 935 px, text lines at 1030 px, 860 px wide. End card:
+  `freepassport01_9x16.jpg` in the Dropbox folder, shown inset over a blurred
+  copy of itself so its sign, QR code and offer stay in view:
+  `ffmpeg -i card.jpg -filter_complex "[0]split[a][b];[a]scale=1080:1920,gblur=sigma=28,eq=brightness=-0.06[bg];[b]scale=842:1498,pad=854:1510:6:6:color=0xf4e6c8[c];[bg][c]overlay=113:150" end.jpg`
   Moving this layout into `trail-video project` is the next improvement.
 - **For the Reel Adam asked for different angles from the widescreen cut**
   and the "tiny planet" look. A spinning planet opening, 5 s:
