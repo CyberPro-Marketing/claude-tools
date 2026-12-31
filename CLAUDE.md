@@ -400,6 +400,12 @@ passed and its frames matched the delivered video.
   itself. Reel v1 had the logo at 186 px, which the feed crop cut in half.
 - `prompts/sedona-trail-video.md` is the first message for a new trail video
   session.
+- **A claude.ai Project has its own "Cloud environment" setting** (seen
+  2026-12-31 with Adam's "Adventure Passports" project). Its first thread ran
+  in another environment: no `trail-video`, no skill, and the Dropbox
+  download was blocked. Setting the Project to **Default** in Project
+  settings fixed the environment. The prompt now starts with a setup check
+  that stops if a tool is missing.
 
 **Looked at and left out:** Browser Use's
 [video-use](https://github.com/browser-use/video-use) (MIT; a good
